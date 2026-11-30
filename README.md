@@ -18,6 +18,19 @@ Optional hosted sync is account-based and funds development. Sync is planned as 
 
 The hosted sync backend, ZQLZ brand assets, official release infrastructure, and hosted service access are separate from the GPL client license.
 
+## Install
+
+```sh
+# macOS (Apple Silicon)
+brew tap samurmaykrr/zqlz && brew trust samurmaykrr/zqlz && brew install --cask zqlz
+
+# Linux (x86_64)
+curl -fsSL https://raw.githubusercontent.com/samurmaykrr/zqlz/main/script/install.sh | sh
+
+# Windows
+scoop bucket add zqlz https://github.com/samurmaykrr/scoop-zqlz; scoop install zqlz
+```
+
 ## Running
 
 ### Prerequisites
