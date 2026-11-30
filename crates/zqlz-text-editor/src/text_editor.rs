@@ -11177,14 +11177,21 @@ mod tests {
             0
         );
 
-        cx.simulate_keystrokes("alt-right");
+        // alt-left/right move by word only on macOS; other platforms use
+        // ctrl-left/right, so simulate the binding that actually exists.
+        #[cfg(target_os = "macos")]
+        let (next_word, prev_word) = ("alt-right", "alt-left");
+        #[cfg(not(target_os = "macos"))]
+        let (next_word, prev_word) = ("ctrl-right", "ctrl-left");
+
+        cx.simulate_keystrokes(next_word);
         let after_right = editor.read_with(cx, |editor, _| editor.current_cursor_offset());
         assert!(
             after_right > 0,
-            "alt-right did not move the cursor (binding dead or shadowed)"
+            "next-word keystroke did not move the cursor (binding dead or shadowed)"
         );
 
-        cx.simulate_keystrokes("alt-left");
+        cx.simulate_keystrokes(prev_word);
         assert_eq!(
             editor.read_with(cx, |editor, _| editor.current_cursor_offset()),
             0,
@@ -11202,11 +11209,18 @@ mod tests {
             });
         });
 
-        cx.simulate_keystrokes("alt-backspace");
+        // alt-backspace deletes a word only on macOS; other platforms use
+        // ctrl-backspace, so simulate the binding that actually exists.
+        #[cfg(target_os = "macos")]
+        let delete_word_left = "alt-backspace";
+        #[cfg(not(target_os = "macos"))]
+        let delete_word_left = "ctrl-backspace";
+
+        cx.simulate_keystrokes(delete_word_left);
         assert_eq!(
             editor.read_with(cx, |editor, cx| editor.get_text(cx).to_string()),
             "select ",
-            "alt-backspace should delete the word before the cursor"
+            "delete-word-left keystroke should delete the word before the cursor"
         );
     }
 
@@ -11224,7 +11238,7 @@ mod tests {
         assert_eq!(
             editor.read_with(cx, |editor, cx| editor.get_text(cx).to_string()),
             "second\nfirst",
-            "alt-up should swap the current line with the one above"
+            "move-line-up keystroke should swap the current line with the one above"
         );
     }
 
