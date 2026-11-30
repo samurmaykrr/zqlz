@@ -94,7 +94,10 @@ jobs:
             target: aarch64-apple-darwin
             architecture: aarch64
 
-          - os: windows-latest
+          # windows-2022 image: VS 18 (windows-latest) removed
+          # stdext::checked_array_iterator, which libduckdb-sys's bundled
+          # fmt/headers still reference, breaking the DuckDB C++ build.
+          - os: windows-2022
             target: x86_64-pc-windows-msvc
             architecture: x86_64
 
@@ -102,6 +105,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || needs.create-release.outputs.tag }}
+
+      - name: Set C++17 for MSVC
+        if: runner.os == 'Windows'
+        run: "'CXXFLAGS=/std:c++17' >> $env:GITHUB_ENV"
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -184,9 +191,76 @@ jobs:
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           Get-ChildItem "target/${{ matrix.target }}/release/ZQLZ-${{ matrix.architecture }}.*" |
             Copy-Item -Destination artifacts
+          $staging = "target/${{ matrix.target }}/release/installer-staging"
+          Compress-Archive -Path "$staging/ZQLZ.exe", "$staging/bin" `
+            -DestinationPath "artifacts/ZQLZ-${{ matrix.architecture }}.zip" -Force
 
       - name: Upload artifacts to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.create-release.outputs.tag }}
           files: artifacts/*
+
+  # Renders packaging/<manager>/* with the release version and asset sha256, then
+  # pushes the result to the tap/bucket repo. Runs per channel even when another
+  # platform's build failed, as long as that channel's asset made it onto the release.
+  publish:
+    needs: [create-release, build]
+    if: ${{ !cancelled() && needs.create-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: homebrew
+            asset: ZQLZ-aarch64.dmg
+            remote: git@github.com:samurmaykrr/homebrew-zqlz.git
+            destination: Casks
+            key: HOMEBREW_TAP_DEPLOY_KEY
+          - channel: scoop
+            asset: ZQLZ-x86_64.zip
+            remote: git@github.com:samurmaykrr/scoop-zqlz.git
+            destination: bucket
+            key: SCOOP_BUCKET_DEPLOY_KEY
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || needs.create-release.outputs.tag }}
+
+      - name: Publish ${{ matrix.channel }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+          VERSION: ${{ needs.create-release.outputs.version }}
+          DEPLOY_KEY: ${{ secrets[matrix.key] }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DEPLOY_KEY" ]]; then
+            echo "::notice::${{ matrix.key }} is not set; skipping ${{ matrix.channel }}"
+            exit 0
+          fi
+
+          sha256=$(gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "${{ matrix.asset }}" --output - | sha256sum | cut -d' ' -f1)
+
+          eval "$(ssh-agent -s)"
+          ssh-add - <<< "$DEPLOY_KEY"
+          export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new"
+          git clone "${{ matrix.remote }}" package-repo
+          mkdir -p "package-repo/${{ matrix.destination }}"
+          for template in packaging/${{ matrix.channel }}/*; do
+            [[ -f "$template" ]] || continue
+            sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHA256@/$sha256/g" "$template" \
+              > "package-repo/${{ matrix.destination }}/$(basename "$template")"
+          done
+
+          cd package-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "${{ matrix.channel }} already at $VERSION"
+            exit 0
+          fi
+          git commit -m "zqlz $VERSION"
+          git push origin HEAD:main
