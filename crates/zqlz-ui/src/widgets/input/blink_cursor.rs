@@ -54,10 +54,13 @@ impl BlinkCursor {
         self.visible = !self.visible;
         cx.notify();
 
-        // Schedule the next blink
+        // Schedule the next blink. Use gpui's executor timer instead of a
+        // real smol timer: smol's waker is driven by the async-io reactor
+        // thread, which gpui's test scheduler rejects as cross-thread
+        // nondeterminism. gpui's timer runs on the test clock under tests.
         let epoch = self.next_epoch();
         self._task = cx.spawn(async move |this, cx| {
-            smol::Timer::after(INTERVAL).await;
+            cx.background_executor().timer(INTERVAL).await;
             if let Some(this) = this.upgrade() {
                 this.update(cx, |this, cx| this.blink(epoch, cx));
             }
@@ -78,7 +81,7 @@ impl BlinkCursor {
         // delay 500ms to start the blinking
         let epoch = self.next_epoch();
         self._task = cx.spawn(async move |this, cx| {
-            smol::Timer::after(PAUSE_DELAY).await;
+            cx.background_executor().timer(PAUSE_DELAY).await;
 
             if let Some(this) = this.upgrade() {
                 this.update(cx, |this, cx| {
