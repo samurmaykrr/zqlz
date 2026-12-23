@@ -1,0 +1,63 @@
+{
+  "query_optimization": {
+    "r_total_time_ms": 0.220007887
+  },
+  "query_block": {
+    "select_id": 1,
+    "cost": 0.00954737,
+    "r_loops": 1,
+    "r_total_time_ms": 0.029220449,
+    "nested_loop": [
+      {
+        "table": {
+          "table_name": "u",
+          "access_type": "index",
+          "possible_keys": ["t_id"],
+          "key": "t_id",
+          "key_length": "5",
+          "used_key_parts": ["t_id"],
+          "loops": 1,
+          "r_loops": 1,
+          "rows": 2,
+          "r_rows": 2,
+          "cost": 0.00693929,
+          "r_table_time_ms": 0.010796143,
+          "r_other_time_ms": 0.005335546,
+          "r_engine_stats": {
+            "pages_accessed": 1
+          },
+          "filtered": 100,
+          "r_total_filtered": 100,
+          "attached_condition": "u.t_id is not null",
+          "r_filtered": 100,
+          "using_index": true
+        }
+      },
+      {
+        "table": {
+          "table_name": "t",
+          "access_type": "eq_ref",
+          "possible_keys": ["PRIMARY", "a"],
+          "key": "PRIMARY",
+          "key_length": "4",
+          "used_key_parts": ["id"],
+          "ref": ["wf_editor.u.t_id"],
+          "loops": 2,
+          "r_loops": 2,
+          "rows": 1,
+          "r_rows": 1,
+          "cost": 0.00260808,
+          "r_table_time_ms": 0.009170469,
+          "r_other_time_ms": 0.001625674,
+          "r_engine_stats": {
+            "pages_accessed": 3
+          },
+          "filtered": 100,
+          "r_total_filtered": 100,
+          "attached_condition": "t.a > 0",
+          "r_filtered": 100
+        }
+      }
+    ]
+  }
+}

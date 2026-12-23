@@ -1,0 +1,77 @@
+{
+  "query": "/* select#1 */ select `wf_editor`.`t`.`id` AS `id`,`wf_editor`.`t`.`a` AS `a`,`wf_editor`.`t`.`b` AS `b`,`wf_editor`.`u`.`id` AS `id`,`wf_editor`.`u`.`t_id` AS `t_id` from `wf_editor`.`t` join `wf_editor`.`u` where ((`wf_editor`.`t`.`id` = `wf_editor`.`u`.`t_id`) and (`wf_editor`.`t`.`a` > 0))",
+  "query_plan": {
+    "inputs": [
+      {
+        "inputs": [
+          {
+            "covering": true,
+            "operation": "Covering index scan on u using t_id",
+            "index_name": "t_id",
+            "table_name": "u",
+            "access_type": "index",
+            "schema_name": "wf_editor",
+            "used_columns": [
+              "id",
+              "t_id"
+            ],
+            "estimated_rows": 2.0,
+            "index_access_type": "index_scan",
+            "estimated_total_cost": 0.45
+          }
+        ],
+        "condition": "(u.t_id is not null)",
+        "operation": "Filter: (u.t_id is not null)",
+        "access_type": "filter",
+        "estimated_rows": 2.0,
+        "filter_columns": [
+          "wf_editor.u.t_id"
+        ],
+        "estimated_total_cost": 0.45
+      },
+      {
+        "inputs": [
+          {
+            "covering": false,
+            "operation": "Single-row index lookup on t using PRIMARY (id = u.t_id)",
+            "index_name": "PRIMARY",
+            "table_name": "t",
+            "access_type": "index",
+            "key_columns": [
+              "id"
+            ],
+            "schema_name": "wf_editor",
+            "used_columns": [
+              "id",
+              "a",
+              "b"
+            ],
+            "estimated_rows": 1.0,
+            "lookup_condition": "id = u.t_id",
+            "index_access_type": "index_lookup",
+            "lookup_references": [
+              "wf_editor.u.t_id"
+            ],
+            "estimated_total_cost": 0.3
+          }
+        ],
+        "condition": "(t.a > 0)",
+        "operation": "Filter: (t.a > 0)",
+        "access_type": "filter",
+        "estimated_rows": 1.0,
+        "filter_columns": [
+          "wf_editor.t.a"
+        ],
+        "estimated_total_cost": 0.3
+      }
+    ],
+    "join_type": "inner join",
+    "operation": "Nested loop inner join",
+    "access_type": "join",
+    "estimated_rows": 2.0,
+    "join_algorithm": "nested_loop",
+    "estimated_total_cost": 1.15
+  },
+  "query_type": "select",
+  "json_schema_version": "2.0"
+}

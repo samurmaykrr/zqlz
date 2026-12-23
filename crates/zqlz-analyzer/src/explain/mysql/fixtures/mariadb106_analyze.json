@@ -1,0 +1,53 @@
+{
+  "query_block": {
+    "select_id": 1,
+    "r_loops": 1,
+    "r_total_time_ms": 0.019,
+    "table": {
+      "table_name": "u",
+      "access_type": "index",
+      "possible_keys": ["t_id"],
+      "key": "t_id",
+      "key_length": "5",
+      "used_key_parts": ["t_id"],
+      "r_loops": 1,
+      "rows": 2,
+      "r_rows": 2,
+      "r_table_time_ms": 0.008,
+      "r_other_time_ms": 0.002,
+      "r_engine_stats": {
+        "pages_accessed": 1
+      },
+      "filtered": 100,
+      "r_filtered": 100,
+      "using_index": true
+    },
+    "block-nl-join": {
+      "table": {
+        "table_name": "t",
+        "access_type": "ALL",
+        "possible_keys": ["PRIMARY", "a"],
+        "r_loops": 1,
+        "rows": 3,
+        "r_rows": 3,
+        "r_table_time_ms": 0.001,
+        "r_other_time_ms": 0.005,
+        "r_engine_stats": {
+          "pages_accessed": 1
+        },
+        "filtered": 100,
+        "r_filtered": 100,
+        "attached_condition": "t.a > 0"
+      },
+      "buffer_type": "flat",
+      "buffer_size": "119",
+      "join_type": "BNL",
+      "attached_condition": "t.`id` = u.t_id",
+      "r_loops": 2,
+      "r_filtered": 33.33333333,
+      "r_unpack_time_ms": 0.001,
+      "r_other_time_ms": 0,
+      "r_effective_rows": 3
+    }
+  }
+}

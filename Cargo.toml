@@ -1,0 +1,161 @@
+[workspace]
+resolver = "2"
+exclude = ["server"]
+members = [
+    # ZQLZ crates
+    "crates/zqlz-core",
+    "crates/zqlz-schema-engine",
+    "crates/zqlz-drivers",
+    "crates/zqlz-drivers/crates/zqlz-driver-postgres",
+    "crates/zqlz-drivers/crates/zqlz-driver-mysql",
+    "crates/zqlz-drivers/crates/zqlz-driver-sqlite",
+    "crates/zqlz-drivers/crates/zqlz-driver-mssql",
+    "crates/zqlz-drivers/crates/zqlz-driver-duckdb",
+    "crates/zqlz-drivers/crates/zqlz-driver-turso",
+    "crates/zqlz-drivers/crates/zqlz-driver-redis",
+    "crates/zqlz-drivers/crates/zqlz-driver-mongodb",
+    "crates/zqlz-drivers/crates/zqlz-driver-clickhouse",
+    "crates/zqlz-analyzer",
+    "crates/zqlz-agent-clients",
+    "crates/zqlz-cli",
+    "crates/zqlz-ipc",
+    "crates/zqlz-internal-storage",
+]
+default-members = ["crates/zqlz-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/samurmaykrr/zqlz"
+publish = false
+
+[workspace.lints]
+rust.missing_debug_implementations = "allow"
+rust.missing_docs = "allow"
+clippy.all = "warn"
+
+[workspace.dependencies]
+base64 = "0.22"
+ring = "0.17"
+keyring = "4.2"
+# NOTE: All Zed editor dependencies have been removed as we're building our own custom editor.
+# We keep only GPUI (the UI framework) as it's our foundation for rendering.
+
+# Core
+async-trait = "0.1"
+thiserror = "2"
+anyhow = "1"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+# Async
+tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+smol = "1"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Database drivers
+# Using rusqlite 0.32.1 which is compatible with libsqlite3-sys 0.30.1 (required by Zed editor)
+rusqlite = { version = "=0.32.1", features = ["bundled", "column_decltype"] }
+tokio-postgres = { version = "0.7", features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
+postgres-types = { version = "0.2", features = ["derive", "with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
+mysql_async = { version = "0.35", features = ["default", "native-tls-tls"] }
+tiberius = { version = "0.12", default-features = false, features = ["rustls", "chrono", "tds73", "winauth"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+clickhouse = { version = "0.14", features = ["native-tls"] }
+libsql = { version = "0.9.30", default-features = false }
+
+# SSH/Security
+ssh2 = "0.9"
+
+# TLS/SSL
+native-tls = "0.2"
+p12 = "0.6"
+pem = "3"
+postgres-native-tls = "0.5"
+
+# Query building & parsing
+sqlparser = "0.52"
+sqlformat = "0.5.0"
+
+# Logging & Tracing
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json", "ansi"] }
+
+# Async utilities
+parking_lot = "0.12"
+
+# Pretty printing
+pretty_assertions = "1"
+
+# URLs
+url = "2"
+
+# CI/Testing utilities
+tempfile = "3"
+
+# Platform-specific (macOS) - added to workspace deps unconditionally
+libc = "0.2"
+
+# Additional common dependencies
+toml = "0.8"
+toml_edit = "0.22"
+bytes = "1.0"
+dirs = "4.0"
+# emojis = "0.6"  # Using Zed's emojis crate instead
+serde_json_lenient = { version = "0.2", features = ["preserve_order", "raw_value"] }
+
+# Internal ZQLZ crates
+zqlz-core = { path = "crates/zqlz-core" }
+zqlz-schema-engine = { path = "crates/zqlz-schema-engine" }
+zqlz-internal-storage = { path = "crates/zqlz-internal-storage" }
+zqlz-drivers = { path = "crates/zqlz-drivers" }
+zqlz-driver-postgres = { path = "crates/zqlz-drivers/crates/zqlz-driver-postgres" }
+zqlz-driver-mysql = { path = "crates/zqlz-drivers/crates/zqlz-driver-mysql" }
+zqlz-driver-sqlite = { path = "crates/zqlz-drivers/crates/zqlz-driver-sqlite" }
+zqlz-driver-mssql = { path = "crates/zqlz-drivers/crates/zqlz-driver-mssql" }
+zqlz-driver-duckdb = { path = "crates/zqlz-drivers/crates/zqlz-driver-duckdb" }
+zqlz-driver-turso = { path = "crates/zqlz-drivers/crates/zqlz-driver-turso" }
+zqlz-driver-redis = { path = "crates/zqlz-drivers/crates/zqlz-driver-redis" }
+zqlz-driver-mongodb = { path = "crates/zqlz-drivers/crates/zqlz-driver-mongodb" }
+zqlz-driver-clickhouse = { path = "crates/zqlz-drivers/crates/zqlz-driver-clickhouse" }
+zqlz-analyzer = { path = "crates/zqlz-analyzer" }
+zqlz-agent-clients = { path = "crates/zqlz-agent-clients" }
+zqlz-ipc = { path = "crates/zqlz-ipc" }
+
+[profile.dev]
+opt-level = 0
+debug = 1
+incremental = true
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.dev.build-override]
+debug = 0
+opt-level = 0
+codegen-units = 256
+
+[profile.dev-fast]
+inherits = "dev"
+debug = 0
+
+[profile.dev-fast.package."*"]
+debug = 0
+
+# Used by bundle-mac for dev-channel distribution builds.
+# Inherits from dev for fast compilation, but disables debug_assertions
+# so that rust-embed bakes assets into the binary instead of reading
+# from the build machine's filesystem paths at runtime.
+[profile.bundle-dev]
+inherits = "dev"
+debug-assertions = false
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

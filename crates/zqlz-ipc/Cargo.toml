@@ -1,0 +1,21 @@
+[package]
+name = "zqlz-ipc"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+description = "Wire protocol between the zqlz CLI and the running ZQLZ app"
+
+[lib]
+path = "src/zqlz_ipc.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+zqlz-core.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

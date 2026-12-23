@@ -1,0 +1,18 @@
+# Public CI. Lives in the public repo at .github/workflows/test.yml; script/sync-to-public never
+# touches .github/, so copy this file over by hand when it changes.
+name: test
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
