@@ -1,0 +1,49 @@
+[package]
+name = "zqlz-drivers"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+
+[features]
+default = ["postgres", "mysql", "sqlite", "turso", "redis", "mongodb"]
+postgres = ["dep:zqlz-driver-postgres"]
+mysql = ["dep:zqlz-driver-mysql"]
+sqlite = ["dep:zqlz-driver-sqlite"]
+turso = ["dep:zqlz-driver-turso", "sqlite"]
+redis = ["dep:zqlz-driver-redis"]
+mssql = ["dep:zqlz-driver-mssql"]
+duckdb = ["dep:zqlz-driver-duckdb"]
+mongodb = ["dep:zqlz-driver-mongodb"]
+clickhouse = ["dep:zqlz-driver-clickhouse"]
+all-drivers = ["postgres", "mysql", "sqlite", "turso", "redis", "mssql", "duckdb", "mongodb", "clickhouse"]
+
+[dependencies]
+# Core
+zqlz-core.workspace = true
+zqlz-analyzer.workspace = true
+
+# Driver crates (optional based on features)
+zqlz-driver-postgres = { workspace = true, optional = true }
+zqlz-driver-mysql = { workspace = true, optional = true }
+zqlz-driver-sqlite = { workspace = true, optional = true }
+zqlz-driver-turso = { workspace = true, optional = true }
+zqlz-driver-mssql = { workspace = true, optional = true }
+zqlz-driver-duckdb = { workspace = true, optional = true }
+zqlz-driver-redis = { workspace = true, optional = true }
+zqlz-driver-mongodb = { workspace = true, optional = true }
+zqlz-driver-clickhouse = { workspace = true, optional = true }
+
+# Utilities
+tracing.workspace = true
+
+# ssh2 (SSH tunnels) needs OpenSSL. Linked dynamically it points at Homebrew's copy, which users don't
+# have and the hardened runtime refuses to load, so the notarized app dies at launch.
+[target.'cfg(target_os = "macos")'.dependencies]
+openssl-sys = { version = "0.9", features = ["vendored"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full", "test-util"] }
+uuid = { workspace = true, features = ["v4"] }
+
+[lints]
+workspace = true

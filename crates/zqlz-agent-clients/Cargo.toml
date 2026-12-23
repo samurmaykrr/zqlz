@@ -1,0 +1,25 @@
+[package]
+name = "zqlz-agent-clients"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+description = "Detect, connect and remove MCP clients (Claude Code, Cursor, Codex, ...) for the ZQLZ MCP server"
+
+[lib]
+path = "src/zqlz_agent_clients.rs"
+
+[dependencies]
+anyhow.workspace = true
+dirs.workspace = true
+# canonical paths without Windows' `\\?\` prefix, which clients cannot launch
+dunce = "1.0"
+smol.workspace = true
+# preserve_order keeps other servers' keys in their original order when we rewrite a client's config
+serde_json = { workspace = true, features = ["preserve_order"] }
+toml_edit.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

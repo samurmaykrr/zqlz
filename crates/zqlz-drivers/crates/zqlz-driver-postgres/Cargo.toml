@@ -1,0 +1,41 @@
+[package]
+name = "zqlz-driver-postgres"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+description = "PostgreSQL driver for ZQLZ Database IDE"
+
+[lib]
+path = "src/zqlz_driver_postgres.rs"
+
+[dependencies]
+zqlz-core.workspace = true
+zqlz-schema-engine.workspace = true
+zqlz-analyzer.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tokio-postgres.workspace = true
+futures.workspace = true
+postgres-types.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+serde_json.workspace = true
+bytes.workspace = true
+anyhow.workspace = true
+
+# SSH/Security
+ssh2.workspace = true
+
+# TLS/SSL
+native-tls.workspace = true
+postgres-native-tls.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full", "test-util"] }
+
+[lints]
+workspace = true

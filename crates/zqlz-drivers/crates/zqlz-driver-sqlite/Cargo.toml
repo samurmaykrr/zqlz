@@ -1,0 +1,31 @@
+[package]
+name = "zqlz-driver-sqlite"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+description = "SQLite driver for ZQLZ Database IDE"
+
+[lib]
+path = "src/zqlz_driver_sqlite.rs"
+
+[dependencies]
+zqlz-core.workspace = true
+zqlz-schema-engine.workspace = true
+zqlz-analyzer.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+rusqlite = { workspace = true, features = ["backup", "hooks", "limits", "load_extension"] }
+uuid.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full", "test-util"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,20 @@
+[package]
+name = "zqlz-analyzer"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+description = "Query analysis and EXPLAIN plan parsing for ZQLZ"
+
+[lib]
+path = "src/zqlz_analyzer.rs"
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true

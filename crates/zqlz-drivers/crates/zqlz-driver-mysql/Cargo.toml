@@ -1,0 +1,43 @@
+[package]
+name = "zqlz-driver-mysql"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+description = "MySQL/MariaDB driver for ZQLZ Database IDE"
+
+[lib]
+path = "src/zqlz_driver_mysql.rs"
+
+[dependencies]
+zqlz-core.workspace = true
+zqlz-schema-engine.workspace = true
+zqlz-analyzer.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["sync", "rt-multi-thread", "time"] }
+mysql_async.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+bytes.workspace = true
+futures.workspace = true
+p12.workspace = true
+pem.workspace = true
+
+# SSH/Security
+ssh2.workspace = true
+
+[target.'cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))'.dependencies]
+openssl = "0.10"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full", "test-util"] }
+tempfile.workspace = true
+native-tls.workspace = true
+
+[lints]
+workspace = true

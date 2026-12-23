@@ -1,0 +1,12 @@
+ZQLZ
+Copyright 2026 [OWNER NAME]
+
+The ZQLZ drivers, core library and command-line tool (the open crates listed in
+script/public/crates.txt) are distributed under the Apache License 2.0. The ZQLZ
+desktop app is distributed in binary form under EULA.md.
+
+Versions up to and including 0.0.12 were distributed under GPL-3.0-or-later.
+
+This product includes software from Zed Industries (gpui and related crates,
+Apache-2.0), gpui-component (Apache-2.0, Copyright 2024-2025 Longbridge) and
+other open source contributors. Their notices are listed in THIRD_PARTY_NOTICES.md.
