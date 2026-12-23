@@ -42,6 +42,10 @@ scoop bucket add zqlz https://github.com/samurmaykrr/scoop-zqlz; scoop install z
 Existing clones from before 0.1.0 can't pull across the new history: clone again, or run
 `git fetch && git reset --hard origin/main`.
 
+## Bugs
+
+Report bugs in [Issues](https://github.com/samurmaykrr/zqlz/issues/new/choose). We don't accept pull requests.
+
 ## License
 
 The code in this repository is licensed under [Apache-2.0](LICENSE).

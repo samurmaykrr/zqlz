@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a bug in ZQLZ.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Include steps to reproduce. If you paste logs, remove passwords and connection details first. Issues are public.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ZQLZ version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database
+      options:
+        - Not database-related
+        - PostgreSQL
+        - MySQL
+        - MariaDB
+        - SQLite
+        - SQL Server
+        - DuckDB
+        - Turso
+        - ClickHouse
+        - Redis
+        - MongoDB
+    validations:
+      required: true

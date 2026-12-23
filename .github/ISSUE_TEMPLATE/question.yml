@@ -1,0 +1,11 @@
+name: Question, billing or privacy
+description: Ask a question or raise a billing or privacy request.
+labels: [question]
+body:
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: This issue is public. Leave out personal details and license keys.
+    validations:
+      required: true
