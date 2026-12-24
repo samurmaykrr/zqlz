@@ -7,7 +7,7 @@ mod objects_panel;
 
 pub use catalog::PostgresCatalog;
 
-use zqlz_core::TypeKind;
+use zqlz_core::{Result, Row, TriggerEvent, TriggerForEach, TriggerTiming, TypeKind, ZqlzError};
 
 fn schema_qualified_name(schema_name: &str, object_name: &str) -> String {
     format!("{schema_name}.{object_name}")
@@ -49,6 +49,91 @@ fn postgres_type_kind_from_typtype(typtype: &str) -> TypeKind {
     }
 }
 
+/// What `pg_trigger` stores about when a trigger fires.
+#[derive(Debug, PartialEq, Eq)]
+struct TriggerFiring {
+    timing: TriggerTiming,
+    events: Vec<TriggerEvent>,
+    for_each: TriggerForEach,
+    enabled: bool,
+}
+
+impl TriggerFiring {
+    /// Reads `tgtype` at `type_index` and `tgenabled` in the column after it.
+    fn from_row(row: &Row, type_index: usize) -> Result<Self> {
+        let tgtype = row.get(type_index).and_then(|value| value.as_i64());
+        let tgenabled = row.get(type_index + 1).and_then(|value| value.as_str());
+        match (tgtype, tgenabled) {
+            (Some(tgtype), Some(tgenabled)) => Ok(Self::from_catalog(tgtype, tgenabled)),
+            _ => Err(ZqlzError::Schema(
+                "pg_trigger row is missing tgtype or tgenabled".to_string(),
+            )),
+        }
+    }
+
+    /// Bits are the `TRIGGER_TYPE_*` flags in PostgreSQL's `catalog/pg_trigger.h`;
+    /// AFTER and STATEMENT are the absence of a flag.
+    fn from_catalog(tgtype: i64, tgenabled: &str) -> Self {
+        let has = |flag: i64| tgtype & flag != 0;
+        Self {
+            timing: if has(1 << 6) {
+                TriggerTiming::InsteadOf
+            } else if has(1 << 1) {
+                TriggerTiming::Before
+            } else {
+                TriggerTiming::After
+            },
+            // Same order as `pg_get_triggerdef`.
+            events: [
+                (1 << 2, TriggerEvent::Insert),
+                (1 << 3, TriggerEvent::Delete),
+                (1 << 4, TriggerEvent::Update),
+                (1 << 5, TriggerEvent::Truncate),
+            ]
+            .into_iter()
+            .filter_map(|(flag, event)| has(flag).then_some(event))
+            .collect(),
+            for_each: if has(1) {
+                TriggerForEach::Row
+            } else {
+                TriggerForEach::Statement
+            },
+            // 'O', 'R' and 'A' pick the replication roles it fires in; only 'D' is disabled.
+            enabled: tgenabled != "D",
+        }
+    }
+
+    fn timing_keyword(&self) -> &'static str {
+        match self.timing {
+            TriggerTiming::Before => "BEFORE",
+            TriggerTiming::After => "AFTER",
+            TriggerTiming::InsteadOf => "INSTEAD OF",
+        }
+    }
+
+    fn event_keywords(&self) -> Vec<String> {
+        self.events
+            .iter()
+            .map(|event| {
+                match event {
+                    TriggerEvent::Insert => "INSERT",
+                    TriggerEvent::Update => "UPDATE",
+                    TriggerEvent::Delete => "DELETE",
+                    TriggerEvent::Truncate => "TRUNCATE",
+                }
+                .to_string()
+            })
+            .collect()
+    }
+
+    fn for_each_keyword(&self) -> &'static str {
+        match self.for_each {
+            TriggerForEach::Row => "ROW",
+            TriggerForEach::Statement => "STATEMENT",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::catalog::{
@@ -78,6 +163,59 @@ mod tests {
             resolve_relation_identifiers(None, "items", "public"),
             owned("public", "items")
         );
+    }
+
+    #[test]
+    fn trigger_firing_decodes_every_timing_level_and_event_combination() {
+        let timings = [
+            (0, TriggerTiming::After),
+            (2, TriggerTiming::Before),
+            (64, TriggerTiming::InsteadOf),
+        ];
+        let levels = [(0, TriggerForEach::Statement), (1, TriggerForEach::Row)];
+        let event_flags = [
+            (4, TriggerEvent::Insert),
+            (8, TriggerEvent::Delete),
+            (16, TriggerEvent::Update),
+            (32, TriggerEvent::Truncate),
+        ];
+
+        for (timing_bits, timing) in timings {
+            for (level_bits, for_each) in levels {
+                for selection in 1..16_u8 {
+                    let selected: Vec<_> = event_flags
+                        .iter()
+                        .enumerate()
+                        .filter(|(index, _)| selection & (1 << index) != 0)
+                        .map(|(_, flag)| *flag)
+                        .collect();
+                    let event_bits: i64 = selected.iter().map(|(bits, _)| bits).sum();
+                    let tgtype = timing_bits | level_bits | event_bits;
+
+                    assert_eq!(
+                        TriggerFiring::from_catalog(tgtype, "O"),
+                        TriggerFiring {
+                            timing,
+                            events: selected.into_iter().map(|(_, event)| event).collect(),
+                            for_each,
+                            enabled: true,
+                        },
+                        "tgtype {tgtype}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_tgenabled_d_means_disabled() {
+        for (tgenabled, enabled) in [("O", true), ("R", true), ("A", true), ("D", false)] {
+            assert_eq!(
+                TriggerFiring::from_catalog(7, tgenabled).enabled,
+                enabled,
+                "tgenabled {tgenabled}"
+            );
+        }
     }
 
     fn assert_kind_actions(
