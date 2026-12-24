@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use duckdb::{AccessMode, Config};
+use parking_lot::Mutex;
 use zqlz_core::{
     Connection, ConnectionConfig, ConnectionField, ConnectionFieldOption, ConnectionFieldSchema,
     DatabaseDriver, DialectBundle, DialectInfo, DriverCapabilities, ObjectKindSupport,
@@ -376,6 +377,12 @@ impl OpenOptions {
         // Only ATTACH takes a key.
         let connection = duckdb::Connection::open_in_memory_with_flags(self.config(false)?)
             .map_err(duckdb_error)?;
+        if !read_only {
+            // DuckDB writes encrypted files only with this extension's OpenSSL. It would fetch it
+            // itself, but hides why that failed.
+            load_extension(&connection, "httpfs", "")
+                .map_err(|error| named("Encryption needs the httpfs extension", error))?;
+        }
         let mut options = vec![format!("ENCRYPTION_KEY {}", literal(key))];
         if read_only {
             options.push("READ_ONLY".to_string());
@@ -401,13 +408,8 @@ impl OpenOptions {
                 Some((name, repository)) => (name, format!(" FROM {}", quote(repository))),
                 None => (extension.as_str(), String::new()),
             };
-            let name = quote(name);
-            // Loading first keeps an installed extension usable offline.
-            if connection.execute_batch(&format!("LOAD {name}")).is_err() {
-                connection
-                    .execute_batch(&format!("INSTALL {name}{source}; LOAD {name};"))
-                    .map_err(|error| named(&format!("Extension {extension}"), error))?;
-            }
+            load_extension(connection, name, &source)
+                .map_err(|error| named(&format!("Extension {extension}"), error))?;
         }
         for database in &self.attach {
             let (_, source) = attached(database)?;
@@ -464,6 +466,22 @@ impl OpenOptions {
         };
         config().map_err(|error| ZqlzError::Configuration(error.to_string()))
     }
+}
+
+/// Loads an extension, installing it first if needed. One at a time, because two connections
+/// writing the same extension file get in each other's way on Windows.
+pub(crate) fn load_extension(
+    connection: &duckdb::Connection,
+    name: &str,
+    source: &str,
+) -> duckdb::Result<()> {
+    static INSTALLING: Mutex<()> = Mutex::new(());
+    let _installing = INSTALLING.lock();
+    let name = quote(name);
+    // Loading first keeps an installed extension usable offline.
+    connection
+        .execute_batch(&format!("LOAD {name}"))
+        .or_else(|_| connection.execute_batch(&format!("INSTALL {name}{source}; LOAD {name};")))
 }
 
 fn named(what: &str, error: duckdb::Error) -> ZqlzError {

@@ -1681,7 +1681,15 @@ pub(crate) fn ddl(request: &ObjectFormDdlRequest) -> Result<Vec<String>> {
             vec![format!("ANALYZE {}{columns}", answers.table()?)]
         }
 
-        ("database", Create) => vec![attach(&answers)?],
+        ("database", Create) => {
+            let mut statements = Vec::new();
+            if answers.text("encryption_key").is_some() && !answers.flag("read_only") {
+                // DuckDB writes encrypted files only with this extension's OpenSSL.
+                statements.extend(load_extension("httpfs"));
+            }
+            statements.push(attach(&answers)?);
+            statements
+        }
         ("database", Edit) => vec![format!("USE {}", quote(answers.name()?))],
         ("database", Drop) => {
             answers.drop_statement(format!("DETACH DATABASE {}", quote(answers.name()?)))?

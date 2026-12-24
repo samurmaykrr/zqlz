@@ -776,6 +776,9 @@ async fn database_forms_run_against_the_engine() {
     let folder = std::env::temp_dir().join(format!("zqlz-duckdb-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&folder).expect("folder");
     let path = |name: &str| s(&folder.join(name).display().to_string());
+    // The form installs this too, but another test may be installing it at the same moment.
+    let installer = duckdb::Connection::open_in_memory().expect("open");
+    crate::driver::load_extension(&installer, "httpfs", "").expect("httpfs");
 
     submit(
         c,
