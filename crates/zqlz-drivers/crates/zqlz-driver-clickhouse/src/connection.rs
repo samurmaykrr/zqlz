@@ -273,8 +273,8 @@ impl CatalogReader {
     }
 }
 
-/// The database that the statement `USE name` or `USE DATABASE name` changes to.
-fn used_database(sql: &str) -> Option<String> {
+/// The first word of a statement and what follows it, past any comments.
+fn first_word(sql: &str) -> Option<(&str, &str)> {
     let mut rest = sql.trim_start();
     loop {
         let after = if rest.starts_with("--") {
@@ -282,11 +282,15 @@ fn used_database(sql: &str) -> Option<String> {
         } else if rest.starts_with("/*") {
             rest.split_once("*/")?.1
         } else {
-            break;
+            return rest.split_once(char::is_whitespace);
         };
         rest = after.trim_start();
     }
-    let (keyword, mut name) = rest.split_once(char::is_whitespace)?;
+}
+
+/// The database that the statement `USE name` or `USE DATABASE name` changes to.
+fn used_database(sql: &str) -> Option<String> {
+    let (keyword, mut name) = first_word(sql)?;
     if !keyword.eq_ignore_ascii_case("USE") {
         return None;
     }

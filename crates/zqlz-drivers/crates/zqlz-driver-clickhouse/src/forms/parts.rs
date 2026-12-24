@@ -14,7 +14,10 @@ pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>
     let simple = |title: &str, mut fields: Vec<zqlz_core::ObjectFormField>| {
         fields.insert(0, table());
         fields.insert(1, context.object_field());
-        fields.push(cluster());
+        // Attaching on every replica at once could store the rows twice, so the server refuses.
+        if context.kind != "detached_part" {
+            fields.push(cluster());
+        }
         Ok(Some(form(context.kind, mode, title, vec![section("Partition or Part", fields)])))
     };
     match (context.kind, mode) {
@@ -133,12 +136,14 @@ pub(super) fn statements(
         ("partition_forget", Drop) => alter(format!("FORGET {target}")),
         ("partition_detach" | "part_detach", Edit) => alter(format!("DETACH {target}")),
         ("detached_part", Edit) => {
-            if form.is_checked("whole_partition") {
+            let attached = if form.is_checked("whole_partition") {
                 let part = form.object_name()?;
                 let partition = part.split('_').next().unwrap_or_default();
-                return alter(format!("ATTACH PARTITION ID {}", quote_string(partition)));
-            }
-            alter(format!("ATTACH PART {name}"))
+                format!("PARTITION ID {}", quote_string(partition))
+            } else {
+                target
+            };
+            Ok(Some(vec![format!("ALTER TABLE {table} ATTACH {attached}")]))
         }
         ("partition_optimize", Edit) => Ok(Some(vec![format!(
             "OPTIMIZE TABLE {table}{cluster} {target}{}{}",

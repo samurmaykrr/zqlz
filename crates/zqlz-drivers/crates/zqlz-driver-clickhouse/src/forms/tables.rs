@@ -468,7 +468,6 @@ pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>
                         .placeholder("/clickhouse/tables/01/events")
                         .required(),
                     checkbox("attach", "Attach When Fetched").checked(true),
-                    cluster(),
                 ],
             )],
         ),
@@ -996,12 +995,12 @@ pub(super) fn statements(
             let table = form.relation()?;
             let partition = form.required("partition", "Partition")?;
             let mut statements = vec![format!(
-                "ALTER TABLE {table}{cluster} FETCH PARTITION {partition} FROM {}",
+                "ALTER TABLE {table} FETCH PARTITION {partition} FROM {}",
                 quote_string(form.required("path", "Path in Keeper")?)
             )];
             if form.is_checked("attach") {
                 statements.push(format!(
-                    "ALTER TABLE {table}{cluster} ATTACH PARTITION {partition}"
+                    "ALTER TABLE {table} ATTACH PARTITION {partition}"
                 ));
             }
             Ok(Some(statements))

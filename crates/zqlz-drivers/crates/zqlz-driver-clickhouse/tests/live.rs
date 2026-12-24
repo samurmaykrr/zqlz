@@ -1,6 +1,11 @@
 //! Runs every list and form against a real server. Gated on `CH_CONTRACT_INTEGRATION=1`, with
 //! the same `CH_CONTRACT_{HOST,PORT,USER,PASSWORD}` as the schema contract test. The user needs
 //! to be allowed to manage access.
+//!
+//! - `CH_CONTRACT_CLUSTER` names a cluster of this one server, to run every statement
+//!   `ON CLUSTER` as well and to try replicated tables.
+//! - `CH_CONTRACT_TLS_PORT` and `CH_CONTRACT_TLS_DIR` try TLS with the `ca.crt`, `client.crt` and
+//!   `client.key` of that folder. The client certificate is of the user `zqlz_cert`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -28,6 +33,9 @@ fn config(database: &str) -> Option<ConnectionConfig> {
     config.database = Some(database.to_string());
     config.username = Some(env("CH_CONTRACT_USER", "default"));
     config.password = Some(env("CH_CONTRACT_PASSWORD", "zqlz"));
+    if let Ok(cluster) = std::env::var("CH_CONTRACT_CLUSTER") {
+        config.params.insert("cluster".to_string(), cluster);
+    }
     Some(config)
 }
 
@@ -1186,7 +1194,8 @@ async fn backups_can_be_made_and_restored() {
     let Some(server) = Server::open("backup").await else {
         return;
     };
-    // The kind of backup that needs no folder on the server is newer.
+    // The kind of backup that needs no folder on the server is newer. It stays in the session,
+    // which only one host of a cluster has.
     if server.version < (25, 1) {
         return;
     }
@@ -1197,7 +1206,7 @@ async fn backups_can_be_made_and_restored() {
             "table_backup",
             Edit,
             Some(server.object("table", "events")),
-            &[("destination", "Memory('zqlz')"), ("async", "false")],
+            &[("destination", "Memory('zqlz')"), ("cluster", ""), ("async", "false")],
         )
         .await;
     server
@@ -1209,6 +1218,7 @@ async fn backups_can_be_made_and_restored() {
                 ("name", &format!("{database}.events")),
                 ("new_name", &format!("{database}.again")),
                 ("destination", "Memory('zqlz')"),
+                ("cluster", ""),
                 ("async", "false"),
             ],
         )
@@ -1361,4 +1371,126 @@ async fn one_of_several_equal_rows_can_be_deleted() {
     server
         .run(&format!("DROP DATABASE {} SYNC", server.database))
         .await;
+}
+
+#[tokio::test]
+async fn replicated_tables_and_databases_can_be_controlled() {
+    if std::env::var("CH_CONTRACT_CLUSTER").is_err() {
+        return;
+    }
+    let Some(server) = Server::open("replicated").await else {
+        return;
+    };
+    let database = server.database.as_str();
+    server
+        .run(&format!("CREATE TABLE orders (id UInt64) ENGINE = ReplicatedMergeTree('/zqlz/{database}/orders', '{{replica}}') ORDER BY id"))
+        .await;
+    server.run("INSERT INTO orders VALUES (1), (2)").await;
+    let orders = server.listed("replica", "orders").await;
+    for command in ["SYNC REPLICA", "RESTART REPLICA", "STOP FETCHES", "START FETCHES"] {
+        server
+            .submit("replica_command", Edit, Some(orders.clone()), &[("command", command)])
+            .await;
+    }
+    let forget = server
+        .statements("replica_drop", Drop, Some(orders), &[("replica", "lost")])
+        .await;
+    assert_eq!(
+        forget,
+        [format!("SYSTEM DROP REPLICA 'lost' FROM TABLE `{database}`.`orders`")]
+    );
+
+    let cluster = env("CH_CONTRACT_CLUSTER", "");
+    server
+        .run(&format!("CREATE TABLE everywhere AS orders ENGINE = Distributed({cluster}, {database}, orders, id)"))
+        .await;
+    assert_eq!(server.value("SELECT sum(id) FROM everywhere").await, "3");
+
+    let replicated = format!("{database}_shared");
+    server
+        .run(&format!("DROP DATABASE IF EXISTS {replicated} SYNC"))
+        .await;
+    server
+        .run(&format!("CREATE DATABASE {replicated} ENGINE = Replicated('/zqlz/{replicated}', '{{shard}}', '{{replica}}')"))
+        .await;
+    let listed = server
+        .schema()
+        .list_objects_panel_data_for_kind(None, "database_replica")
+        .await
+        .expect("replicated databases");
+    // Listed since version 25.8.
+    if let Some(row) = listed.rows.iter().find(|row| row.name == replicated) {
+        server
+            .submit(
+                "database_replica_command",
+                Edit,
+                row.object_ref.clone(),
+                &[("command", "SYNC DATABASE REPLICA")],
+            )
+            .await;
+    }
+    for name in [&replicated, &server.database] {
+        server.run(&format!("DROP DATABASE {name} SYNC")).await;
+    }
+}
+
+#[tokio::test]
+async fn tls_checks_the_server_and_can_sign_in() {
+    let (Some(plain), Ok(port), Ok(folder)) = (
+        config("default"),
+        std::env::var("CH_CONTRACT_TLS_PORT"),
+        std::env::var("CH_CONTRACT_TLS_DIR"),
+    ) else {
+        return;
+    };
+    let port = port.parse().expect("port");
+    let connect = async |host: &str, params: &[(&str, &str)]| {
+        let mut config = ConnectionConfig {
+            host: host.to_string(),
+            port,
+            ..plain.clone()
+        };
+        for (name, value) in params {
+            let value = value.replace("{dir}", &folder);
+            config.params.insert((*name).to_string(), value);
+        }
+        if params.iter().any(|(name, _)| *name == "auth_method") {
+            config.username = Some("zqlz_cert".to_string());
+            config.password = None;
+        }
+        let connection = ClickHouseDriver::new().connect(&config).await?;
+        let result = connection.query("SELECT currentUser()", &[]).await?;
+        Ok::<_, zqlz_core::ZqlzError>(result.rows[0].values[0].to_string())
+    };
+    let ca = ("ssl_ca_cert", "{dir}/ca.crt");
+    assert_eq!(
+        connect("localhost", &[("ssl_mode", "verify-full"), ca]).await.expect("verified"),
+        "default"
+    );
+    // The certificate is for `localhost`.
+    connect("127.0.0.1", &[("ssl_mode", "verify-full"), ca])
+        .await
+        .expect_err("another name");
+    connect("127.0.0.1", &[("ssl_mode", "verify-ca"), ca])
+        .await
+        .expect("the name does not matter");
+    connect("localhost", &[("ssl_mode", "verify-full")])
+        .await
+        .expect_err("nobody vouches for it");
+    connect("localhost", &[("ssl_mode", "require")])
+        .await
+        .expect("encrypted is enough");
+    let user = connect(
+        "localhost",
+        &[
+            ("ssl_mode", "verify-full"),
+            ca,
+            ("auth_method", "certificate"),
+            ("ssl_client_cert", "{dir}/client.crt"),
+            ("ssl_client_key", "{dir}/client.key"),
+        ],
+    )
+    .await
+    .expect("signed in with the certificate");
+    assert_eq!(user, "zqlz_cert");
 }
