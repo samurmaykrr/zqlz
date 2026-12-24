@@ -96,6 +96,57 @@ pub(crate) fn bind(sql: &str, params: &[Value]) -> Result<String> {
     let mut bound = String::with_capacity(sql.len() + params.len() * 8);
     let mut remaining = params.iter();
     let mut copied = 0;
+    for index in placeholders(sql) {
+        let (value, start, end) = match repeated(sql, index) {
+            Some((position, end)) => (params.get(position), index - 1, end),
+            None => (remaining.next(), index, index + 1),
+        };
+        let value = value.ok_or_else(|| {
+            ZqlzError::Query(format!(
+                "The statement has more placeholders than the {} values given",
+                params.len()
+            ))
+        })?;
+        bound.push_str(&sql[copied..start]);
+        bound.push_str(&literal(value)?);
+        copied = end;
+    }
+    if remaining.next().is_some() {
+        return Err(ZqlzError::Query(format!(
+            "The statement has fewer placeholders than the {} values given",
+            params.len()
+        )));
+    }
+    bound.push_str(&sql[copied..]);
+    Ok(bound)
+}
+
+/// `condition` for a second place in the same statement. Its placeholders become `{?0}`,
+/// `{?1}` and so on, which [`bind`] fills in with the same values again.
+pub(crate) fn again(condition: &str) -> String {
+    let mut repeated = String::with_capacity(condition.len() + 8);
+    let mut copied = 0;
+    for (position, index) in placeholders(condition).into_iter().enumerate() {
+        repeated.push_str(&condition[copied..index]);
+        repeated.push_str(&format!("{{?{position}}}"));
+        copied = index + 1;
+    }
+    repeated.push_str(&condition[copied..]);
+    repeated
+}
+
+/// The position in a `{?position}` around the question mark at `index`, and where it ends.
+fn repeated(sql: &str, index: usize) -> Option<(usize, usize)> {
+    if !sql[..index].ends_with('{') {
+        return None;
+    }
+    let (position, _) = sql[index + 1..].split_once('}')?;
+    Some((position.parse().ok()?, index + position.len() + 2))
+}
+
+/// Where the question marks outside strings, quoted names, comments and heredocs are.
+fn placeholders(sql: &str) -> Vec<usize> {
+    let mut found = Vec::new();
     let mut characters = sql.char_indices().peekable();
     while let Some((index, character)) = characters.next() {
         match character {
@@ -113,28 +164,11 @@ pub(crate) fn bind(sql: &str, params: &[Value]) -> Result<String> {
                 }
             }
             '$' => skip_heredoc(sql, index, &mut characters),
-            '?' => {
-                let Some(value) = remaining.next() else {
-                    return Err(ZqlzError::Query(format!(
-                        "The statement has more placeholders than the {} values given",
-                        params.len()
-                    )));
-                };
-                bound.push_str(&sql[copied..index]);
-                bound.push_str(&literal(value)?);
-                copied = index + 1;
-            }
+            '?' => found.push(index),
             _ => {}
         }
     }
-    if remaining.next().is_some() {
-        return Err(ZqlzError::Query(format!(
-            "The statement has fewer placeholders than the {} values given",
-            params.len()
-        )));
-    }
-    bound.push_str(&sql[copied..]);
-    Ok(bound)
+    found
 }
 
 fn next_is(characters: &mut Peekable<CharIndices<'_>>, expected: char) -> bool {
@@ -194,6 +228,17 @@ mod tests {
         assert_eq!(
             bound,
             "SELECT '?', `a?`, 'it\\'s ?', 'it''s ?' /* ? */, $x$ ? $x$ -- ?\n, 1 WHERE b = 'o\\'k'"
+        );
+    }
+
+    #[test]
+    fn a_condition_can_be_used_twice() {
+        let condition = "a = ? AND b = '?' AND c = ?";
+        let statement = format!("{condition} OR {}", again(condition));
+        let params = [Value::Int64(1), Value::Int64(2)];
+        assert_eq!(
+            bind(&statement, &params).unwrap(),
+            "a = 1 AND b = '?' AND c = 2 OR a = 1 AND b = '?' AND c = 2"
         );
     }
 

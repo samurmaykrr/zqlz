@@ -19,9 +19,11 @@ use zqlz_schema_engine::{DefaultDialect, SchemaEngine};
 use zqlz_ssh_tunnel::SshTunnel;
 
 use crate::catalog::ClickHouseCatalog;
-use crate::client::{self, Client, Request, Running, SessionId};
+use crate::client::{self, Client, MAPS_AS_PAIRS, Request, Running, SessionId};
 use crate::panel::SystemTables;
 use crate::{dialect, sql, types};
+
+const SUBQUERIES_FIRST: &str = "mutations_execute_subqueries_on_initiator = 1";
 
 /// What the server said about itself when the connection opened.
 #[derive(Debug, Clone, Default)]
@@ -194,6 +196,15 @@ impl ClickHouseConnection {
             .unwrap_or_else(PoisonError::into_inner) = Some(tables);
     }
 
+    async fn count(&self, sql: &str) -> Result<i64> {
+        let result = self.run(sql, &[], false).await?;
+        Ok(result
+            .rows
+            .first()
+            .and_then(|row| row.get(0)?.as_i64())
+            .unwrap_or(0))
+    }
+
     fn known_engine(&self, table: &SqlObjectName) -> Option<String> {
         let database = table
             .namespace
@@ -204,6 +215,24 @@ impl ClickHouseConnection {
             .unwrap_or_else(PoisonError::into_inner)
             .get(&(database, table.name.clone()))
             .cloned()
+    }
+
+    /// `condition` for one of the rows it holds for.
+    ///
+    /// The subquery has to run once, before the change, which is what [`SUBQUERIES_FIRST`] is
+    /// for. Otherwise each part runs it for itself, and any number of rows can change.
+    fn one_row(&self, table: &str, condition: &str) -> String {
+        if self.server.is_at_least(25, 8) {
+            return format!(
+                "(_part, _part_offset) = (SELECT _part, _part_offset FROM {table} WHERE {condition} LIMIT 1)"
+            );
+        }
+        // Older servers cannot find a row by its place in a change, and a change that fails
+        // half way blocks every later one. This refuses before it starts.
+        format!(
+            "{condition} AND (SELECT throwIf(count() > 1, 'Several rows are exactly the same, and this version of ClickHouse cannot change only one of them') FROM {table} WHERE {}) = 0",
+            sql::again(condition)
+        )
     }
 
     fn column_list(&self, columns: &[String]) -> String {
@@ -622,7 +651,10 @@ impl Connection for ClickHouseConnection {
     /// A key does not have to be unique in ClickHouse, so rows that are equal in every column
     /// can only be told apart by where they are stored.
     fn single_row_dml_scope(&self, qualified_table: &str, where_clause: &str) -> SingleRowDmlScope {
-        SingleRowDmlScope::by_row_identity("(_part, _part_offset)", qualified_table, where_clause)
+        SingleRowDmlScope::WhereClause(format!(
+            "{} SETTINGS {SUBQUERIES_FIRST}",
+            self.one_row(qualified_table, where_clause)
+        ))
     }
 
     async fn update_cell(&self, request: CellUpdateRequest) -> Result<u64> {
@@ -642,52 +674,45 @@ impl Connection for ClickHouseConnection {
         };
         let condition = sql::bind(&condition, &params)?;
         let table = self.render_table_reference(&request.table_name);
-        let matches = self
-            .run(
-                &format!("SELECT count() FROM {table} WHERE {condition}"),
-                &[],
-                false,
-            )
-            .await?;
-        let matches = matches
-            .rows
-            .first()
-            .and_then(|row| row.get(0)?.as_i64())
-            .unwrap_or(0);
-        let condition = match matches {
-            0 => {
-                return Err(ZqlzError::Query(
-                    "The row was not changed, because no row in the table has these values any more"
-                        .to_string(),
-                ));
-            }
-            1 => condition,
-            _ if is_full_row => self
-                .single_row_dml_scope(&table, &condition)
-                .apply(&condition)
-                .0
-                .to_string(),
-            rows => {
-                return Err(ZqlzError::Query(format!(
-                    "Nothing was changed, because {rows} rows have this key"
-                )));
-            }
+        let count_matches = format!("SELECT count() FROM {table} WHERE {condition}");
+        let matches = self.count(&count_matches).await?;
+        if matches == 0 {
+            return Err(ZqlzError::Query(
+                "The row was not changed, because no row in the table has these values any more"
+                    .to_string(),
+            ));
+        }
+        if matches > 1 && !is_full_row {
+            return Err(ZqlzError::Query(format!(
+                "Nothing was changed, because {matches} rows have this key"
+            )));
+        }
+        let has_copies = matches > 1;
+        let condition = if has_copies {
+            self.one_row(&table, &condition)
+        } else {
+            condition
         };
         let new_value = match (&request.new_value, &request.column_type) {
             (None, _) => "NULL".to_string(),
             (Some(value), Some(column_type)) => types::typed_literal(value, column_type)?,
             (Some(value), None) => sql::literal(value)?,
         };
-        self.run(
-            &format!(
-                "ALTER TABLE {table} UPDATE {} = {new_value} WHERE {condition} SETTINGS mutations_sync = 1",
-                self.quote_identifier(&request.column_name)
-            ),
-            &[],
-            true,
-        )
-        .await?;
-        Ok(1)
+        let statement = format!(
+            "ALTER TABLE {table} UPDATE {} = {new_value} WHERE {condition} \
+             SETTINGS mutations_sync = 1, {SUBQUERIES_FIRST}",
+            self.quote_identifier(&request.column_name)
+        );
+        // A merge can move the chosen copy before it is changed, and then nothing is.
+        for _ in 0..3 {
+            self.run(&statement, &[], true).await?;
+            if !has_copies || self.count(&count_matches).await? < matches {
+                return Ok(1);
+            }
+        }
+        Err(ZqlzError::Query(
+            "Nothing was changed, because the table is being merged. Try again".to_string(),
+        ))
     }
 
     async fn execute(&self, sql: &str, params: &[Value]) -> Result<StatementResult> {
@@ -761,7 +786,10 @@ pub(crate) async fn open(
     let (client, server, session) = client::runtime()?
         .spawn(async move {
             let mut request = Request {
-                sql: "SELECT version(), toString(getSetting('readonly'))".to_string(),
+                sql: format!(
+                    "SELECT version(), toString(getSetting('readonly')), \
+                     toString((SELECT count() FROM system.settings WHERE name = '{MAPS_AS_PAIRS}'))"
+                ),
                 database: Some(database),
                 ..Default::default()
             };
@@ -774,6 +802,7 @@ pub(crate) async fn open(
             let server = ServerInfo {
                 version: text(0).unwrap_or_default(),
             };
+            client.maps_as_pairs = text(2).as_deref() == Some("1");
             client.sends_settings = text(1).as_deref() != Some("1");
             if client.sends_settings {
                 // Names a misspelled setting now rather than with the first query.

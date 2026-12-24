@@ -23,7 +23,9 @@ pub(crate) struct SystemTables(HashMap<String, HashSet<String>>);
 
 impl SystemTables {
     fn has(&self, kind: &Kind) -> bool {
-        self.0.contains_key(kind.table)
+        self.0
+            .get(kind.table)
+            .is_some_and(|columns| kind.needs.is_empty() || columns.contains(kind.needs))
     }
 
     fn has_column(&self, table: &str, column: &str) -> bool {
@@ -162,6 +164,12 @@ pub(crate) fn manifest(tables: &SystemTables) -> ObjectsPanelManifest {
     }
 }
 
+/// Columns that name an object but that older versions do not have, and what stands in for them.
+const SINCE_LATER: &[(&str, &str, &str)] = &[
+    ("grants", "is_wildcard", "0"),
+    ("settings_changes", "type", "''"),
+];
+
 fn select(kind: &Kind, tables: &SystemTables) -> String {
     let or_empty = |sql: &str| {
         if sql.is_empty() {
@@ -170,10 +178,20 @@ fn select(kind: &Kind, tables: &SystemTables) -> String {
             sql.to_string()
         }
     };
+    let identity = |sql: &str| {
+        SINCE_LATER
+            .iter()
+            .filter(|(table, column, _)| {
+                kind.table == *table && !tables.has_column(table, column)
+            })
+            .fold(or_empty(sql), |sql, (_, column, stand_in)| {
+                sql.replace(column, stand_in)
+            })
+    };
     let mut selected = vec![
-        kind.name.to_string(),
+        identity(kind.name),
         or_empty(kind.database),
-        or_empty(kind.signature),
+        identity(kind.signature),
     ];
     selected.extend(kind.columns.iter().map(|column: &Column| {
         if !tables.has_column(kind.table, column.needs) {

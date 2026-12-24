@@ -148,6 +148,8 @@ pub(super) struct Kind {
     pub(super) scope: Scope,
     /// The table of the `system` database.
     pub(super) table: &'static str,
+    /// A column of that table without which there is nothing to list.
+    pub(super) needs: &'static str,
     pub(super) filter: &'static str,
     /// What follows the condition: `GROUP BY`, `ORDER BY` and `LIMIT`.
     pub(super) tail: &'static str,
@@ -175,6 +177,7 @@ const fn kind(
         advanced: false,
         scope: Scope::Server,
         table,
+        needs: "",
         filter: "",
         tail: "ORDER BY name",
         name: "name",
@@ -206,6 +209,11 @@ impl Kind {
 
     const fn icon(mut self, icon: &'static str) -> Self {
         self.icon = icon;
+        self
+    }
+
+    const fn needs(mut self, column: &'static str) -> Self {
+        self.needs = column;
         self
     }
 
@@ -358,6 +366,7 @@ pub(super) const KINDS: &[Kind] = &[
             action("export", "Export"),
             COPY_NAME,
             COPY_QUALIFIED,
+            change("table_detach", "Detach…"),
             remove("view", "Drop…").id("delete"),
         ]),
     kind(
@@ -387,6 +396,7 @@ pub(super) const KINDS: &[Kind] = &[
         change("view_refresh", "Refresh Control…"),
         COPY_NAME,
         COPY_QUALIFIED,
+        change("table_detach", "Detach…"),
         remove("materialized_view", "Drop…").id("delete"),
     ]),
     kind("dictionary", "Dictionary", "Dictionaries", "dictionaries")
@@ -417,6 +427,7 @@ pub(super) const KINDS: &[Kind] = &[
             change("dictionary_command", "Reload or Unload…"),
             COPY_NAME,
             COPY_QUALIFIED,
+            change("table_detach", "Detach…"),
             remove("dictionary", "Drop…").id("delete"),
         ]),
     kind("function", "Function", "Functions", "functions")
@@ -522,6 +533,7 @@ pub(super) const KINDS: &[Kind] = &[
         .advanced()
         .icon("index")
         .signature("table")
+        .needs("statistics")
         .filter("notEmpty(statistics)")
         .tail("ORDER BY table, position")
         .named("name", "Column")
@@ -666,7 +678,7 @@ pub(super) const KINDS: &[Kind] = &[
         ]),
     kind("grant", "Grant", "Grants", "grants")
         .named(
-            "concat(toString(access_type), if(isNull(`column`), '', concat('(', backQuote(assumeNotNull(`column`)), ')')), ' ON ', if(isNull(database), '*', backQuote(assumeNotNull(database))), '.', if(isNull(table), '*', backQuote(assumeNotNull(table))))",
+            "concat(toString(access_type), if(isNull(`column`), '', concat('(`', replaceAll(ifNull(`column`, ''), '`', '\\\\`'), '`)')), ' ON ', if(isNull(database), '*', concat('`', replaceAll(ifNull(database, ''), '`', '\\\\`'), '`', if(is_wildcard AND isNull(table), '*', ''))), '.', if(isNull(table), '*', concat('`', replaceAll(ifNull(table, ''), '`', '\\\\`'), '`', if(is_wildcard, '*', ''))))",
             "Privilege",
         )
         .signature("coalesce(user_name, role_name)")
@@ -1755,7 +1767,8 @@ pub(super) const KINDS: &[Kind] = &[
         .advanced()
         .icon("language")
         .named("library_name", "Library")
-        .tail("ORDER BY library_name")
+        .signature("license_path")
+        .tail("ORDER BY library_name LIMIT 1 BY library_name, license_path")
         .columns(&[
             column("license_type", "License", 160.0),
             column("license_path", "Path", 360.0),

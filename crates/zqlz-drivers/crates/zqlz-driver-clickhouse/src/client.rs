@@ -16,16 +16,18 @@ use crate::types;
 const RESULT_FORMAT: &str = "JSONCompactEachRowWithNamesAndTypes";
 
 /// Numbers unquoted, because quoting is what tells a string from a number in a `Dynamic`
-/// value, and maps as pairs, because an object turns every key into a string.
+/// value.
 const RESULT_SETTINGS: &[(&str, &str)] = &[
     ("output_format_json_quote_64bit_integers", "0"),
     ("output_format_json_quote_64bit_floats", "0"),
     ("output_format_json_quote_decimals", "0"),
     ("output_format_json_quote_denormals", "1"),
-    ("output_format_json_map_as_array_of_tuples", "1"),
     ("output_format_json_named_tuples_as_objects", "0"),
     ("output_format_json_escape_forward_slashes", "0"),
 ];
+
+/// Maps as pairs, because an object turns every key into a string. Version 24.8 cannot.
+pub(crate) const MAPS_AS_PAIRS: &str = "output_format_json_map_as_array_of_tuples";
 
 const SESSION_IS_LOCKED: u32 = 373;
 const NOTHING_TO_KILL: u32 = 785;
@@ -93,6 +95,7 @@ pub(crate) struct Client {
     pub(crate) roles: Vec<String>,
     /// Users with `readonly = 1` get an error for any request that carries a setting.
     pub(crate) sends_settings: bool,
+    pub(crate) maps_as_pairs: bool,
     pub(crate) tunnel_errors: Option<ForwardErrorRecord>,
 }
 
@@ -188,6 +191,9 @@ impl Client {
                 for (name, value) in RESULT_SETTINGS {
                     query.append_pair(name, value);
                 }
+                if self.maps_as_pairs {
+                    query.append_pair(MAPS_AS_PAIRS, "1");
+                }
                 for (name, value) in &self.settings {
                     query.append_pair(name, value);
                 }
@@ -226,7 +232,8 @@ impl Client {
             .await
             .map_err(|error| self.transport_error(error))?;
         if !status.is_success() || has_exception_code {
-            return Err(server_error(status, &String::from_utf8_lossy(&body)));
+            let body = String::from_utf8_lossy(&body);
+            return Err(server_error(status, &body, has_exception_code));
         }
         let mut parsed = match format.as_deref() {
             Some(RESULT_FORMAT) | None => parse_rows(&body, exception_tag.as_deref())?,
@@ -261,10 +268,21 @@ impl Client {
     }
 }
 
-fn server_error(status: reqwest::StatusCode, body: &str) -> ZqlzError {
-    let body = body.trim();
+fn server_error(status: reqwest::StatusCode, body: &str, is_from_server: bool) -> ZqlzError {
+    let mut body = body.trim();
+    // An error after the header of the result comes as one more row of it.
+    let row = body
+        .lines()
+        .last()
+        .and_then(|line| serde_json::from_str::<[String; 1]>(line).ok());
+    if let Some([text]) = &row {
+        body = text;
+    }
     if let Some(message) = exception_message(body) {
         return ZqlzError::Query(message.to_string());
+    }
+    if is_from_server && !body.is_empty() {
+        return ZqlzError::Query(body.to_string());
     }
     let detail: String = body.chars().take(300).collect();
     ZqlzError::Connection(format!(
@@ -546,8 +564,21 @@ mod tests {
     }
 
     #[test]
+    fn an_error_can_be_a_row_of_the_result() {
+        let error = server_error(
+            reqwest::StatusCode::NOT_FOUND,
+            "[]\n[]\n[\"Code: 47. DB::Exception: Unknown `x`. (UNKNOWN_IDENTIFIER) (version 25.8.1.1 (official build))\"]",
+            true,
+        );
+        assert_eq!(
+            error.to_string(),
+            "Query error: Code: 47. DB::Exception: Unknown `x`. (UNKNOWN_IDENTIFIER)"
+        );
+    }
+
+    #[test]
     fn a_page_that_is_not_from_clickhouse_is_named_as_such() {
-        let error = server_error(reqwest::StatusCode::NOT_FOUND, "<html>").to_string();
+        let error = server_error(reqwest::StatusCode::NOT_FOUND, "<html>", false).to_string();
         assert!(error.contains("404"), "{error}");
     }
 }

@@ -347,6 +347,7 @@ fn client(
             })
             .unwrap_or_default(),
         sends_settings: true,
+        maps_as_pairs: false,
         tunnel_errors: tunnel.map(SshTunnel::forward_errors),
     })
 }
