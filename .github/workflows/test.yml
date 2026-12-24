@@ -11,8 +11,25 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Start the live test servers
+        run: |
+          docker compose -f .github/live-servers/compose.yml up --quiet-pull --detach --wait
+          .github/live-servers/mysql-client-certificate
+          # ZQLZ_IT_REQUIRED in this file makes a live test that would skip fail instead.
+          cat .github/live-servers/env >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked
+      # Left out: one test needs an unlocked desktop keychain, the other a private data set. The
+      # ignored doc examples are not meant to run.
+      - name: cargo test (ignored tests)
+        run: >
+          cargo test --workspace --locked --lib --bins --tests -- --ignored
+          --skip system_keychain_creates_reads_and_deletes_the_item
+          --skip wide_result_scales_linearly
+      - name: Server logs
+        if: failure()
+        run: docker compose -f .github/live-servers/compose.yml logs --tail 100

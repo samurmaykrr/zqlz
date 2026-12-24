@@ -28,6 +28,7 @@ url.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }
+zqlz-live-tests.workspace = true
 
 [lints]
 workspace = true

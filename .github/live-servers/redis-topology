@@ -1,0 +1,34 @@
+#!/bin/sh
+# Runs inside the redis-topology container: a cluster of three masters on 47001-47003, and a
+# master and replica on 47101-47102 watched by a Sentinel on 47201 under the name "zqlz".
+set -eu
+cd "$(mktemp -d)"
+# The cluster bus ports are not published, so only the other test containers could reach them.
+for port in 47001 47002 47003; do
+    redis-server --port "$port" --protected-mode no --save "" --daemonize yes \
+        --cluster-enabled yes --cluster-config-file "nodes-$port.conf" \
+        --cluster-announce-ip 127.0.0.1 --cluster-bus-port-protected-mode no
+done
+redis-server --port 47101 --protected-mode no --save "" --daemonize yes --dbfilename 47101.rdb
+redis-server --port 47102 --protected-mode no --save "" --daemonize yes --dbfilename 47102.rdb \
+    --replicaof 127.0.0.1 47101
+
+for port in 47001 47002 47003 47101 47102; do
+    until redis-cli -p "$port" ping >/dev/null 2>&1; do sleep 0.2; done
+done
+redis-cli --cluster create 127.0.0.1:47001 127.0.0.1:47002 127.0.0.1:47003 --cluster-yes
+until redis-cli -p 47001 cluster info | grep -q cluster_state:ok; do sleep 0.2; done
+until redis-cli -p 47102 role | grep -q connected; do sleep 0.2; done
+
+cat > sentinel.conf <<'CONF'
+port 47201
+protected-mode no
+sentinel monitor zqlz 127.0.0.1 47101 1
+sentinel down-after-milliseconds zqlz 5000
+sentinel failover-timeout zqlz 10000
+CONF
+redis-server sentinel.conf --sentinel --daemonize yes
+# A failover needs the Sentinel to have found the replica.
+until redis-cli -p 47201 sentinel replicas zqlz 2>/dev/null | grep -q 47102; do sleep 0.2; done
+touch /tmp/ready
+exec sleep infinity
