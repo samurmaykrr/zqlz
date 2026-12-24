@@ -1,11 +1,8 @@
-//! MySQL SSH Tunnel Support
+//! SSH tunnels shared by the database drivers
 //!
-//! Provides SSH tunnel functionality for secure MySQL connections
-//! through bastion/jump hosts. This module handles SSH session management,
-//! authentication, and port forwarding.
-//!
-//! This implementation shares the core SSH tunneling logic with the PostgreSQL
-//! module but is tailored for MySQL's default port and connection patterns.
+//! Forwards a local port to a database server through a bastion/jump host. This
+//! crate handles SSH session management, host key verification, authentication,
+//! and port forwarding, and knows nothing about the database protocol inside.
 
 use anyhow::{Context, Result};
 use ssh2::{
@@ -24,9 +21,9 @@ use tracing::{debug, info, warn};
 use zqlz_core::ZqlzError;
 use zqlz_core::security::{SshAuthMethod, SshTunnelConfig};
 
-/// Error types for MySQL SSH tunnel operations
+/// Error types for SSH tunnel operations
 #[derive(Debug, thiserror::Error)]
-pub enum MysqlSshTunnelError {
+pub enum SshTunnelError {
     /// Failed to connect to SSH server
     #[error("Failed to connect to SSH server {host}:{port}: {source}")]
     ConnectionFailed {
@@ -68,24 +65,24 @@ pub enum MysqlSshTunnelError {
     TunnelClosed,
 }
 
-/// An SSH tunnel for MySQL connections
+/// An SSH tunnel to a database server
 ///
 /// This struct manages an SSH session and provides local port forwarding
-/// to a remote MySQL server. When dropped, all resources are cleaned up.
+/// to a remote server. When dropped, all resources are cleaned up.
 ///
 /// # Example
 ///
 /// ```ignore
-/// use zqlz_drivers::mysql::MysqlSshTunnel;
+/// use zqlz_ssh_tunnel::SshTunnel;
 /// use zqlz_core::security::SshTunnelConfig;
 ///
 /// let config = SshTunnelConfig::with_password("bastion.example.com", "user", "password");
-/// let tunnel = MysqlSshTunnel::new(&config, "db.internal", 3306)?;
+/// let tunnel = SshTunnel::new(&config, "db.internal", 5432)?;
 ///
 /// // Connect to the tunnel's local port
-/// let url = format!("mysql://user:pass@127.0.0.1:{}/mydb", tunnel.local_port());
+/// let connection_string = format!("host=127.0.0.1 port={}", tunnel.local_port());
 /// ```
-pub struct MysqlSshTunnel {
+pub struct SshTunnel {
     local_port: u16,
     remote_host: String,
     remote_port: u16,
@@ -94,9 +91,9 @@ pub struct MysqlSshTunnel {
     forward_errors: ForwardErrorRecord,
 }
 
-impl std::fmt::Debug for MysqlSshTunnel {
+impl std::fmt::Debug for SshTunnel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MysqlSshTunnel")
+        f.debug_struct("SshTunnel")
             .field("local_port", &self.local_port)
             .field("remote_host", &self.remote_host)
             .field("remote_port", &self.remote_port)
@@ -105,32 +102,21 @@ impl std::fmt::Debug for MysqlSshTunnel {
     }
 }
 
-impl MysqlSshTunnel {
-    /// Default MySQL port
-    pub const DEFAULT_MYSQL_PORT: u16 = 3306;
-
-    /// Create a new SSH tunnel for MySQL
+impl SshTunnel {
+    /// Create a new SSH tunnel
     ///
     /// Establishes an SSH connection to the configured host and sets up
-    /// local port forwarding to the remote MySQL server.
+    /// local port forwarding to the remote database server.
     ///
     /// # Arguments
     ///
     /// * `config` - SSH tunnel configuration
-    /// * `remote_host` - The MySQL server hostname (as seen from the SSH server)
-    /// * `remote_port` - The MySQL server port (typically 3306)
+    /// * `remote_host` - The database server hostname (as seen from the SSH server)
+    /// * `remote_port` - The database server port (e.g. 5432 for PostgreSQL)
     ///
     /// # Returns
     ///
-    /// A new `MysqlSshTunnel` with a local port ready for connections.
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// let config = SshTunnelConfig::with_password("bastion.example.com", "user", "password");
-    /// let tunnel = MysqlSshTunnel::new(&config, "mysql.internal", 3306)?;
-    /// println!("Connect to: 127.0.0.1:{}", tunnel.local_port());
-    /// ```
+    /// A new `SshTunnel` with a local port ready for connections.
     pub fn new(config: &SshTunnelConfig, remote_host: &str, remote_port: u16) -> Result<Self> {
         config.validate().context("Invalid SSH configuration")?;
 
@@ -139,12 +125,12 @@ impl MysqlSshTunnel {
             ssh_port = config.port,
             remote_host = %remote_host,
             remote_port = remote_port,
-            "Establishing MySQL SSH tunnel"
+            "Establishing SSH tunnel"
         );
 
         let timeout = Duration::from_secs(config.timeout_seconds as u64);
         let tcp = connect_ssh_server(&config.host, config.port, timeout).map_err(|e| {
-            MysqlSshTunnelError::ConnectionFailed {
+            SshTunnelError::ConnectionFailed {
                 host: config.host.clone(),
                 port: config.port,
                 source: e,
@@ -162,9 +148,9 @@ impl MysqlSshTunnel {
         let known_host_entries =
             load_known_host_entries(&session, &known_hosts_files(), &config.host, config.port);
         restrict_host_key_types(&session, &known_host_entries.trusted);
-        session.handshake().map_err(|e| {
-            MysqlSshTunnelError::HandshakeFailed(format!("SSH handshake failed: {}", e))
-        })?;
+        session
+            .handshake()
+            .map_err(|e| SshTunnelError::HandshakeFailed(format!("SSH handshake failed: {}", e)))?;
 
         verify_host_key(&session, &config.host, config.port, &known_host_entries)?;
         authenticate(&mut session, &config.username, &config.auth)?;
@@ -214,7 +200,7 @@ impl MysqlSshTunnel {
         info!(
             local_port = local_port,
             remote = format!("{}:{}", remote_host, remote_port),
-            "MySQL SSH tunnel established"
+            "SSH tunnel established"
         );
 
         Ok(Self {
@@ -227,16 +213,9 @@ impl MysqlSshTunnel {
         })
     }
 
-    /// Create a new SSH tunnel using the default MySQL port (3306)
-    ///
-    /// This is a convenience method that calls `new()` with port 3306.
-    pub fn with_default_port(config: &SshTunnelConfig, remote_host: &str) -> Result<Self> {
-        Self::new(config, remote_host, Self::DEFAULT_MYSQL_PORT)
-    }
-
     /// Get the local port number
     ///
-    /// Use this port to connect to the tunneled MySQL server.
+    /// Use this port to connect to the tunneled database server.
     pub fn local_port(&self) -> u16 {
         self.local_port
     }
@@ -262,9 +241,9 @@ impl MysqlSshTunnel {
     }
 }
 
-impl Drop for MysqlSshTunnel {
+impl Drop for SshTunnel {
     fn drop(&mut self) {
-        info!(local_port = self.local_port, "Closing MySQL SSH tunnel");
+        info!(local_port = self.local_port, "Closing SSH tunnel");
 
         self.is_running.store(false, Ordering::SeqCst);
 
@@ -276,7 +255,7 @@ impl Drop for MysqlSshTunnel {
             warn!("SSH tunnel forwarding thread panicked");
         }
 
-        debug!("MySQL SSH tunnel closed");
+        debug!("SSH tunnel closed");
     }
 }
 
@@ -287,20 +266,20 @@ fn authenticate(session: &mut Session, username: &str, auth: &SshAuthMethod) -> 
             debug!("Authenticating with password");
             session
                 .userauth_password(username, password)
-                .map_err(|e| MysqlSshTunnelError::AuthenticationFailed(e.to_string()))?;
+                .map_err(|e| SshTunnelError::AuthenticationFailed(e.to_string()))?;
         }
         SshAuthMethod::PrivateKey { path, passphrase } => {
             let path = expand_home_directory(path);
             debug!(path = %path.display(), "Authenticating with private key");
             if !path.exists() {
-                return Err(MysqlSshTunnelError::PrivateKeyNotFound {
+                return Err(SshTunnelError::PrivateKeyNotFound {
                     path: path.display().to_string(),
                 }
                 .into());
             }
             session
                 .userauth_pubkey_file(username, None, &path, passphrase.as_deref())
-                .map_err(|e| MysqlSshTunnelError::InvalidPrivateKey(e.to_string()))?;
+                .map_err(|e| SshTunnelError::InvalidPrivateKey(e.to_string()))?;
         }
         SshAuthMethod::Agent => {
             debug!("Authenticating with SSH agent");
@@ -309,7 +288,7 @@ fn authenticate(session: &mut Session, username: &str, auth: &SshAuthMethod) -> 
     }
 
     if !session.authenticated() {
-        return Err(MysqlSshTunnelError::AuthenticationFailed(
+        return Err(SshTunnelError::AuthenticationFailed(
             "Authentication not confirmed".to_string(),
         )
         .into());
@@ -323,22 +302,20 @@ fn authenticate(session: &mut Session, username: &str, auth: &SshAuthMethod) -> 
 fn authenticate_with_agent(session: &mut Session, username: &str) -> Result<()> {
     let mut agent = session
         .agent()
-        .map_err(|e| MysqlSshTunnelError::AgentNotAvailable(e.to_string()))?;
+        .map_err(|e| SshTunnelError::AgentNotAvailable(e.to_string()))?;
 
     agent
         .connect()
-        .map_err(|e| MysqlSshTunnelError::AgentNotAvailable(e.to_string()))?;
+        .map_err(|e| SshTunnelError::AgentNotAvailable(e.to_string()))?;
 
     agent.list_identities().map_err(|e| {
-        MysqlSshTunnelError::AgentNotAvailable(format!("Failed to list identities: {}", e))
+        SshTunnelError::AgentNotAvailable(format!("Failed to list identities: {}", e))
     })?;
 
     let identities = agent.identities()?;
 
     if identities.is_empty() {
-        return Err(
-            MysqlSshTunnelError::AgentNotAvailable("No identities in agent".to_string()).into(),
-        );
+        return Err(SshTunnelError::AgentNotAvailable("No identities in agent".to_string()).into());
     }
 
     for identity in identities {
@@ -348,7 +325,7 @@ fn authenticate_with_agent(session: &mut Session, username: &str) -> Result<()> 
         }
     }
 
-    Err(MysqlSshTunnelError::AuthenticationFailed("No agent identity worked".to_string()).into())
+    Err(SshTunnelError::AuthenticationFailed("No agent identity worked".to_string()).into())
 }
 
 /// Connect to the SSH server, resolving DNS names and trying every resolved address
@@ -766,7 +743,7 @@ fn check_host_key(
     key: &[u8],
     fingerprint: &str,
     entries: &KnownHostEntries,
-) -> std::result::Result<HostKeyTrust, MysqlSshTunnelError> {
+) -> std::result::Result<HostKeyTrust, SshTunnelError> {
     let encoded_key = base64_encode(key);
 
     if let Some(revoked) = entries
@@ -774,7 +751,7 @@ fn check_host_key(
         .iter()
         .find(|entry| entry.holds(key_type, &encoded_key))
     {
-        return Err(MysqlSshTunnelError::HostKeyVerificationFailed(format!(
+        return Err(SshTunnelError::HostKeyVerificationFailed(format!(
             "{} presented a {} host key ({}) that is marked @revoked in {}",
             name,
             key_type,
@@ -798,7 +775,7 @@ fn check_host_key(
         // libssh2 does not negotiate host certificates, so the server presents a plain key
         // that a certificate authority line cannot vouch for.
         let cert_authorities: Vec<&KnownHostEntry> = entries.cert_authorities.iter().collect();
-        return Err(MysqlSshTunnelError::HostKeyVerificationFailed(format!(
+        return Err(SshTunnelError::HostKeyVerificationFailed(format!(
             "{} is only listed under @cert-authority in {}, and SSH host certificates are \
              not supported. Add the host's own {} key ({}) to known_hosts",
             name,
@@ -815,7 +792,7 @@ fn check_host_key(
             .iter()
             .map(|entry| entry.key_type.as_str())
             .collect();
-        return Err(MysqlSshTunnelError::HostKeyVerificationFailed(format!(
+        return Err(SshTunnelError::HostKeyVerificationFailed(format!(
             "{} presented a {} key ({}), but known_hosts only records {} keys for it",
             name,
             key_type,
@@ -831,7 +808,7 @@ fn check_host_key(
         return Ok(HostKeyTrust::Known);
     }
 
-    Err(MysqlSshTunnelError::HostKeyVerificationFailed(format!(
+    Err(SshTunnelError::HostKeyVerificationFailed(format!(
         "the {} host key for {} has changed (server presented {}). Someone could be \
          intercepting the connection; if the key was replaced on purpose, remove the old \
          entry for {} from {}",
@@ -852,13 +829,10 @@ fn verify_host_key(
 ) -> Result<()> {
     let name = known_host_name(host, port);
     let (key, key_kind) = session.host_key().ok_or_else(|| {
-        MysqlSshTunnelError::HostKeyVerificationFailed(format!(
-            "{} did not present a host key",
-            name
-        ))
+        SshTunnelError::HostKeyVerificationFailed(format!("{} did not present a host key", name))
     })?;
     let key_type = host_key_type_name(key_kind).ok_or_else(|| {
-        MysqlSshTunnelError::HostKeyVerificationFailed(format!(
+        SshTunnelError::HostKeyVerificationFailed(format!(
             "{} presented a host key of an unsupported type",
             name
         ))
@@ -1366,7 +1340,7 @@ impl Forwarder {
         {
             let _client = self.waiting.pop_front();
             self.record_failure(
-                MysqlSshTunnelError::PortForwardingFailed(format!(
+                SshTunnelError::PortForwardingFailed(format!(
                     "timed out opening a channel to {}:{}",
                     self.remote_host, self.remote_port
                 ))
@@ -1398,7 +1372,7 @@ impl Forwarder {
                 self.opening = false;
                 if let Some(_client) = self.waiting.pop_front() {
                     self.record_failure(
-                        MysqlSshTunnelError::PortForwardingFailed(e.to_string()).to_string(),
+                        SshTunnelError::PortForwardingFailed(e.to_string()).to_string(),
                     );
                 }
                 true

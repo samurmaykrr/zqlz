@@ -11,8 +11,7 @@ pub mod keys;
 #[cfg(test)]
 mod keys_tests;
 mod schema;
-mod ssh;
 
 pub use driver::*;
 pub use keys::*;
-pub use ssh::{RedisSshTunnel, RedisSshTunnelError};
+pub use zqlz_ssh_tunnel::{SshTunnel as RedisSshTunnel, SshTunnelError as RedisSshTunnelError};
