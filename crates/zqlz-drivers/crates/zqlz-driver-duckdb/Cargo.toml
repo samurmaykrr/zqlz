@@ -20,7 +20,9 @@ chrono.workspace = true
 uuid.workspace = true
 parking_lot.workspace = true
 serde_json.workspace = true
-duckdb = { version = "1.20001", features = [
+# The crate encodes the DuckDB version (1.20001 is DuckDB 2.0.1), so the upper bound keeps DuckDB 3
+# out. Releases before 1.10504 do not build with MSVC 14.51.
+duckdb = { version = ">=1.20001, <1.30000", features = [
     "bundled",
     "bundled-icu",
     "json",

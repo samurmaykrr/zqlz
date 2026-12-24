@@ -1020,6 +1020,8 @@ async fn database_forms_run_against_the_engine() {
         submit(c, "logging", Edit, None, &[("action", s(action))]).await;
     }
 
+    // Windows does not delete a file that is still open.
+    drop(connection);
     std::fs::remove_dir_all(&folder).expect("clean up");
 }
 
