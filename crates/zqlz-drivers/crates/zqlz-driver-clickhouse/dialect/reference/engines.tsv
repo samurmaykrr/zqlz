@@ -1,0 +1,103 @@
+AggregatingMergeTree	The engine inherits from MergeTree, altering the logic for data parts merging.
+Alias	
+ArrowFlight	The ArrowFlight table engine enables ClickHouse to read from and write to remote datasets via the Apache Arrow Flight protocol.
+Atomic	The Atomic engine supports non-blocking DROP TABLE and RENAME TABLE queries, and atomic EXCHANGE TABLES queries.
+AzureBlobStorage	This engine provides an integration with Azure Blob Storage ecosystem.
+AzureQueue	This engine provides an integration with the Azure Blob Storage ecosystem, allowing streaming data import.
+Backup	Database backup allows to instantly attach table/database from backups in read-only mode.
+BigQuery	The BigQuery engine allows reading from and writing to a table in Google BigQuery, including public datasets.
+Buffer	Buffers the data to write in RAM, periodically flushing it to another table.
+Cluster	The Cluster database engine provides real-time access to the tables of a database on a cluster from the server configuration.
+CoalescingMergeTree	This table engine is available from version 25.6 and higher in both OSS and Cloud.
+CollapsingMergeTree	
+COSN	The COSN engine provides integration with Tencent Cloud Object Storage (COS) through its Amazon S3-compatible API.
+DataLakeCatalog	The DataLakeCatalog database engine enables you to connect ClickHouse to external data catalogs and query open table format data without the need for data duplication.
+DeltaLake	
+DeltaLakeAzure	Provides an integration with existing Delta Lake tables stored in Microsoft Azure Blob Storage, supporting both reads and writes (writes from version 26.9).
+DeltaLakeLocal	Provides an integration with Delta Lake tables stored on the local filesystem.
+DeltaLakeS3	Provides an integration with existing Delta Lake tables stored in Amazon S3 or S3-compatible object storage, supporting both reads and writes.
+Dictionary	The Dictionary engine displays the dictionary data as a ClickHouse table.
+Distributed	Tables with the Distributed engine cannot be created in ClickHouse Cloud.
+Elasticsearch	The Elasticsearch engine allows reading documents from an index in Elasticsearch.
+EmbeddedRocksDB	
+Executable	The Executable and ExecutablePool table engines allow you to define a table whose rows are generated from a script that you define (by writing rows to stdout).
+ExecutablePool	The Executable and ExecutablePool table engines allow you to define a table whose rows are generated from a script that you define (by writing rows to stdout).
+ExternalDistributed	
+File	The File table engine keeps the data in a file in one of the supported file formats (TabSeparated, Native, etc.).
+FileLog	This engine allows processing of application log files as a stream of records.
+Filesystem	The Filesystem database engine exposes files in a local directory as read-only tables.
+FuzzJSON	Generates random JSON strings by mutating a supplied JSON template.
+FuzzQuery	Generates random SQL query strings by mutating a supplied query template.
+GCS	The GCS engine provides integration with Google Cloud Storage (GCS) through its Amazon S3-compatible API.
+GenerateRandom	The GenerateRandom table engine produces random data for given table schema.
+GraphiteMergeTree	This engine is designed for thinning and aggregating/averaging (rollup) Graphite data.
+HDFS	
+Hive	
+Hudi	This engine provides a read-only integration with existing Apache Hudi tables in Amazon S3.
+Iceberg	Use the Iceberg Table Function for direct access to an existing Iceberg table.
+IcebergAzure	Provides an integration with Apache Iceberg tables stored in Microsoft Azure Blob Storage.
+IcebergHDFS	Provides an integration with existing Apache Iceberg tables stored in HDFS.
+IcebergLocal	Provides an integration with Apache Iceberg tables stored on the local filesystem.
+IcebergS3	Provides an integration with Apache Iceberg tables stored in Amazon S3 or S3-compatible object storage.
+JDBC	
+Join	Optional prepared data structure for usage in JOIN operations.
+Kafka	
+KeeperMap	This engine allows you to use Keeper/ZooKeeper cluster as consistent key-value store with linearizable writes and sequentially consistent reads.
+Lazy	
+LiveView	
+Log	
+Loop	Reads from an inner table or table function repeatedly, returning its rows in an infinite loop.
+MaterializedMySQL	
+MaterializedPostgreSQL	
+MaterializedView	Stores the result of a SELECT query and keeps it up to date.
+MaterializeMySQL	
+Memory	The Memory engine stores data in RAM, in uncompressed form.
+Merge	The Merge engine (not to be confused with MergeTree) does not store data itself, but allows reading from any number of other tables simultaneously.
+MergeTree	
+MongoDB	MongoDB engine is read-only table engine which allows to read data from a remote MongoDB collection.
+MSSQL	The MSSQL engine allows SELECT and INSERT queries on data that is stored in Microsoft SQL Server or Azure SQL.
+MySQL	The MySQL engine allows you to perform SELECT and INSERT queries on data that is stored on a remote MySQL server.
+NATS	This engine allows integrating ClickHouse with NATS.
+Null	When writing data to a Null table, data is ignored.
+Obfuscate	The Obfuscate table engine produces an obfuscated version of the data returned by a SELECT query.
+ODBC	
+Oracle	The Oracle engine allows SELECT and INSERT queries on data stored in an Oracle Database.
+Ordinary	The Ordinary database engine is the legacy database engine.
+OSS	The OSS engine provides integration with Alibaba Cloud Object Storage Service (OSS) through its Amazon S3-compatible API.
+Overlay	The Overlay database engine exposes the union of the tables of several existing databases.
+Paimon	This engine provides a read-only integration with existing Apache Paimon tables in Amazon S3, Azure, HDFS and locally stored tables.
+PaimonAzure	Provides a read-only integration with existing Apache Paimon tables stored in Microsoft Azure Blob Storage.
+PaimonHDFS	Provides a read-only integration with existing Apache Paimon tables stored in HDFS.
+PaimonLocal	Provides a read-only integration with existing Apache Paimon tables stored on the local filesystem.
+PaimonS3	Provides a read-only integration with existing Apache Paimon tables stored in Amazon S3 or S3-compatible object storage.
+PostgreSQL	The PostgreSQL engine allows SELECT and INSERT queries on data stored on a remote PostgreSQL server.
+Pulsar	This engine allows integrating ClickHouse with Apache Pulsar.
+QueryRunner	A table engine whose write path runs queries instead of storing data.
+RabbitMQ	This engine allows integrating ClickHouse with RabbitMQ.
+Redis	This engine allows integrating ClickHouse with Redis.
+Remote	The Remote and RemoteSecure table engines create a persistent table over one or more remote ClickHouse servers.
+RemoteSecure	The Remote and RemoteSecure table engines create a persistent table over one or more remote ClickHouse servers.
+ReplacingMergeTree	The engine differs from MergeTree in that it removes duplicate entries with the same sorting key value (ORDER BY table section, not PRIMARY KEY).
+Replicated	The engine is based on the Atomic engine.
+ReplicatedAggregatingMergeTree	Replicated version of the AggregatingMergeTree engine.
+ReplicatedCoalescingMergeTree	Replicated version of the CoalescingMergeTree engine.
+ReplicatedCollapsingMergeTree	Replicated version of the CollapsingMergeTree engine.
+ReplicatedGraphiteMergeTree	Replicated version of the GraphiteMergeTree engine.
+ReplicatedMergeTree	Replication is only supported for tables in the MergeTree family
+ReplicatedReplacingMergeTree	Replicated version of the ReplacingMergeTree engine.
+ReplicatedSummingMergeTree	Replicated version of the SummingMergeTree engine.
+ReplicatedVersionedCollapsingMergeTree	Replicated version of the VersionedCollapsingMergeTree engine.
+S3	This engine provides integration with the Amazon S3 ecosystem.
+S3Queue	
+Set	A data set that is always in RAM.
+SFTP	
+SQLite	
+StripeLog	
+SummingMergeTree	The engine inherits from MergeTree.
+TimeSeries	
+TinyLog	
+URL	Queries data to/from a remote HTTP/HTTPS server.
+VersionedCollapsingMergeTree	This engine
+View	Used for implementing views (for more information, see the CREATE VIEW query).
+WindowView	
+YTsaurus	

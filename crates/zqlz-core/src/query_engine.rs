@@ -1,7 +1,7 @@
 //! Query execution engine
 
 use crate::{
-    Connection, QueryResult, Result, SqlLexDialect, StatementResult, Value,
+    Connection, QueryResult, Result, SqlLexDialect, SqlProtectedRangeKind, StatementResult, Value,
     split_sql_statements_for_dialect, sql_protected_ranges_for_dialect,
 };
 use sqlparser::ast::{
@@ -221,6 +221,10 @@ impl QueryEngine {
     /// `DESCRIBE` or `EXPLAIN` without `ANALYZE`, and every dialect-specific function
     /// deny-list applies.
     ///
+    /// ClickHouse is judged by the first word of each statement, because most of its own syntax
+    /// (`PREWHERE`, `LIMIT ... BY`, `ARRAY JOIN`, `SETTINGS`) does not parse here. Nothing in a
+    /// statement that starts as a read can write, apart from the functions it calls.
+    ///
     /// MySQL needs its own pass (`#` comments, backslash escapes and `--` needing trailing
     /// whitespace decide where statements end). Redis and MongoDB are allowlists of
     /// commands, not SQL.
@@ -230,6 +234,7 @@ impl QueryEngine {
             DialectFamily::MySql => mysql_is_read_only(sql),
             DialectFamily::Redis => redis_is_read_only(sql),
             DialectFamily::Mongo => mongo_is_read_only(sql),
+            DialectFamily::ClickHouse => clickhouse_is_read_only(sql),
             // The generic parser rejects `[bracketed]` names, `TOP` and table hints, and the
             // T-SQL one stops at the `;` after a `DECLARE`, so each statement is judged alone.
             DialectFamily::MsSql => {
@@ -953,6 +958,83 @@ fn has_double_dash_operator(sql: &str) -> bool {
     })
 }
 
+fn clickhouse_is_read_only(sql: &str) -> bool {
+    let statements = split_sql_statements_for_dialect(sql, SqlLexDialect::ClickHouse);
+    !statements.is_empty()
+        && statements
+            .iter()
+            .all(|statement| clickhouse_statement_is_read_only(statement))
+}
+
+fn clickhouse_statement_is_read_only(statement: &str) -> bool {
+    const READS: &[&str] = &[
+        "SELECT", "WITH", "FROM", "SHOW", "DESCRIBE", "DESC", "EXISTS", "CHECK", "EXPLAIN",
+    ];
+    let mut index = 0;
+    let mut words: Vec<&str> = Vec::new();
+    let ranges = sql_protected_ranges_for_dialect(statement, SqlLexDialect::ClickHouse);
+    let mut ranges = ranges.iter().peekable();
+    // The name just read, for when a parenthesis makes it a call.
+    let mut name: Option<&str> = None;
+    while index < statement.len() {
+        if let Some(range) = ranges.next_if(|range| range.start == index) {
+            let text = &statement[range.start..range.end];
+            match range.kind {
+                // What a nested or unclosed comment hides depends on the server's version.
+                SqlProtectedRangeKind::Comment => {
+                    if text.starts_with("/*")
+                        && (text.matches("/*").count() != 1 || !text.ends_with("*/"))
+                    {
+                        return false;
+                    }
+                }
+                SqlProtectedRangeKind::QuotedIdentifier => name = Some(text),
+                _ => name = None,
+            }
+            index = range.end;
+            continue;
+        }
+        let rest = &statement[index..];
+        let length = rest
+            .find(|character: char| !(character.is_alphanumeric() || character == '_'))
+            .unwrap_or(rest.len());
+        if length > 0 {
+            name = Some(&rest[..length]);
+            words.push(&rest[..length]);
+            index += length;
+            continue;
+        }
+        let character = rest.chars().next().unwrap_or(' ');
+        if character == '('
+            && let Some(called) = name.take()
+        {
+            // `\`u\x72l\`(...)` is a call of `url`.
+            if called.contains('\\')
+                || function_is_denied(
+                    &called.trim_matches(['`', '"']).to_ascii_lowercase(),
+                    DialectFamily::ClickHouse,
+                )
+            {
+                return false;
+            }
+        }
+        if !character.is_whitespace() {
+            name = None;
+        }
+        index += character.len_utf8();
+    }
+    let is = |position: usize, keyword: &str| {
+        words
+            .get(position)
+            .is_some_and(|word| word.eq_ignore_ascii_case(keyword))
+    };
+    READS.iter().any(|keyword| is(0, keyword))
+        // `EXPLAIN ANALYZE` runs what it explains.
+        && !(is(0, "EXPLAIN") && is(1, "ANALYZE"))
+        // `WITH ... INSERT INTO`, `EXPLAIN INSERT INTO` and `INTO OUTFILE`.
+        && !(0..words.len()).any(|position| is(position, "INTO"))
+}
+
 /// SQLite pragmas that only report. Those in the first list take a table or index name in
 /// parentheses; every other pragma's `(value)` form sets it, like `= value`.
 const SQLITE_PRAGMAS_WITH_NAME: &[&str] = &[
@@ -1200,18 +1282,61 @@ const SIDE_EFFECT_FUNCTION_PREFIXES: &[&str] = &[
 /// Applied to their own dialect and to unknown ones, so a Postgres function that happens to
 /// be called `url` is not blocked.
 const CLICKHOUSE_FUNCTIONS: &[&str] = &[
-    "url",
+    "arrowflight",
+    "azureblobstorage",
+    "azureblobstoragecluster",
+    "bigquery",
+    "cosn",
+    "elasticsearch",
+    // runs the SQL text it is given
+    "eval",
+    "executable",
     "file",
-    "s3",
-    "s3cluster",
+    "filecluster",
+    "filesystem",
+    "gcs",
+    "hdfs",
+    "hdfscluster",
+    "hive",
+    "hudi",
+    "hudicluster",
+    "jdbc",
+    "mongodb",
+    "mssql",
+    "mysql",
+    "odbc",
+    "oracle",
+    "oss",
+    "postgresql",
+    "redis",
     "remote",
     "remotesecure",
-    "mysql",
-    "postgresql",
-    "hdfs",
-    "jdbc",
-    "odbc",
-    "executable",
+    "s3",
+    "s3cluster",
+    "sftp",
+    "sftpcluster",
+    "sqlite",
+    "url",
+    "urlcluster",
+    "ytsaurus",
+    // hold the query up, or use up a number of a series
+    "sleepeachrow",
+    "generateserialid",
+];
+/// `deltaLakeS3`, `icebergCluster`, `paimonHDFS` and so on, and the functions that send rows to
+/// a model: `aiGenerate`, `aiClassify`.
+const CLICKHOUSE_FUNCTION_PREFIXES: &[&str] = &[
+    "deltalake",
+    "iceberg",
+    "paimon",
+    "aiclassify",
+    "aiembed",
+    "aiextract",
+    "aifilter",
+    "aigenerate",
+    "airedact",
+    "aisimilarity",
+    "aitranslate",
 ];
 const DUCKDB_FUNCTIONS: &[&str] = &["glob", "parquet_scan", "sniff_csv"];
 const DUCKDB_FUNCTION_PREFIXES: &[&str] = &["read_"];
@@ -1274,7 +1399,8 @@ fn function_is_denied(name: &str, family: DialectFamily) -> bool {
         names.contains(&name) || prefixes.iter().any(|prefix| name.starts_with(prefix))
     };
     listed(SIDE_EFFECT_FUNCTIONS, SIDE_EFFECT_FUNCTION_PREFIXES)
-        || (applies(DialectFamily::ClickHouse) && listed(CLICKHOUSE_FUNCTIONS, &[]))
+        || (applies(DialectFamily::ClickHouse)
+            && listed(CLICKHOUSE_FUNCTIONS, CLICKHOUSE_FUNCTION_PREFIXES))
         || (applies(DialectFamily::DuckDb) && listed(DUCKDB_FUNCTIONS, DUCKDB_FUNCTION_PREFIXES))
         || (applies(DialectFamily::MsSql) && listed(MSSQL_FUNCTIONS, MSSQL_FUNCTION_PREFIXES))
 }
@@ -2155,9 +2281,10 @@ fn destructive_sql_warning(
             ..
         } = &statement
             && (*analyze
-                || options.iter().flatten().any(|option| {
-                    option.name.value.eq_ignore_ascii_case("analyze")
-                }))
+                || options
+                    .iter()
+                    .flatten()
+                    .any(|option| option.name.value.eq_ignore_ascii_case("analyze")))
         {
             statement = *explained.clone();
             analyzed = true;
@@ -3750,6 +3877,60 @@ mod tests {
             ("sqlserver", "SELECT * INTO #t FROM a", false),
             ("mssql", "SELECT * FROM OPENROWSET('x','y','z')", false),
             ("clickhouse", "SELECT * FROM url('http://x','CSV')", false),
+            (
+                "clickhouse",
+                "SELECT * FROM `u\\x72l`('http://x','CSV')",
+                false,
+            ),
+            (
+                "clickhouse",
+                "SELECT * FROM `url` /* */ ('http://x')",
+                false,
+            ),
+            ("clickhouse", "DESCRIBE TABLE s3('http://x')", false),
+            (
+                "clickhouse",
+                "SELECT * FROM icebergS3Cluster('c', 'x')",
+                false,
+            ),
+            ("clickhouse", "SELECT * FROM eval('SELECT 1')", false),
+            ("clickhouse", "SELECT sleepEachRow(1) FROM t", false),
+            ("clickhouse", "SELECT 1 INTO OUTFILE 'x'", false),
+            ("clickhouse", "WITH 1 AS x INSERT INTO t SELECT x", false),
+            ("clickhouse", "SELECT 'a\\'; b'; DROP TABLE t; --'", false),
+            (
+                "clickhouse",
+                "SELECT 1 /* /* */ ' */; DROP TABLE t -- '",
+                false,
+            ),
+            ("clickhouse", "EXPLAIN ANALYZE SELECT 1", false),
+            ("clickhouse", "OPTIMIZE TABLE t FINAL", false),
+            ("clickhouse", "SYSTEM FLUSH LOGS", false),
+            ("clickhouse", "KILL QUERY WHERE 1", false),
+            ("clickhouse", "SET max_threads = 1", false),
+            ("clickhouse", "USE other", false),
+            ("clickhouse", "EXCHANGE TABLES a AND b", false),
+            ("clickhouse", "BACKUP TABLE t TO Disk('b', 'x')", false),
+            ("clickhouse", "-- only a comment", false),
+            (
+                "clickhouse",
+                "SELECT id, arr['a'], x ? 'y' : 'z' FROM t FINAL ARRAY JOIN arr PREWHERE d > 1 \
+                 LIMIT 1 BY id SETTINGS max_threads = 1 FORMAT JSONEachRow",
+                true,
+            ),
+            ("clickhouse", "(SELECT 1) UNION ALL (SELECT 2)", true),
+            ("clickhouse", "FROM t SELECT count()", true),
+            ("clickhouse", "SELECT 'it\\'s; DROP'; SHOW TABLES", true),
+            (
+                "clickhouse",
+                "SELECT * FROM clusterAllReplicas('c', system.parts)",
+                true,
+            ),
+            ("clickhouse", "SELECT url, file FROM hits", true),
+            ("clickhouse", "SHOW CREATE TABLE t", true),
+            ("clickhouse", "EXISTS TABLE t", true),
+            ("clickhouse", "CHECK TABLE t", true),
+            ("clickhouse", "EXPLAIN indexes = 1 SELECT * FROM t", true),
             ("duckdb", "SELECT * FROM read_csv('/etc/passwd')", false),
             ("duckdb", "SELECT * FROM '/etc/passwd.csv'", false),
             ("duckdb", "SELECT * FROM a, '/etc/passwd.csv'", false),
