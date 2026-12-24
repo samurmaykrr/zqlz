@@ -15,6 +15,7 @@ members = [
     "crates/zqlz-drivers/crates/zqlz-driver-redis",
     "crates/zqlz-drivers/crates/zqlz-driver-mongodb",
     "crates/zqlz-drivers/crates/zqlz-driver-clickhouse",
+    "crates/zqlz-drivers/crates/zqlz-ssh-tunnel",
     "crates/zqlz-analyzer",
     "crates/zqlz-agent-clients",
     "crates/zqlz-cli",
@@ -123,6 +124,7 @@ zqlz-driver-turso = { path = "crates/zqlz-drivers/crates/zqlz-driver-turso" }
 zqlz-driver-redis = { path = "crates/zqlz-drivers/crates/zqlz-driver-redis" }
 zqlz-driver-mongodb = { path = "crates/zqlz-drivers/crates/zqlz-driver-mongodb" }
 zqlz-driver-clickhouse = { path = "crates/zqlz-drivers/crates/zqlz-driver-clickhouse" }
+zqlz-ssh-tunnel = { path = "crates/zqlz-drivers/crates/zqlz-ssh-tunnel" }
 zqlz-analyzer = { path = "crates/zqlz-analyzer" }
 zqlz-agent-clients = { path = "crates/zqlz-agent-clients" }
 zqlz-ipc = { path = "crates/zqlz-ipc" }

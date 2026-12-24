@@ -12,10 +12,10 @@ path = "src/zqlz_driver_postgres.rs"
 
 [dependencies]
 zqlz-core.workspace = true
+zqlz-ssh-tunnel.workspace = true
 zqlz-schema-engine.workspace = true
 zqlz-analyzer.workspace = true
 async-trait.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 tokio-postgres.workspace = true
@@ -25,10 +25,6 @@ chrono.workspace = true
 uuid.workspace = true
 serde_json.workspace = true
 bytes.workspace = true
-anyhow.workspace = true
-
-# SSH/Security
-ssh2.workspace = true
 
 # TLS/SSL
 native-tls.workspace = true
