@@ -858,6 +858,8 @@ fn duckdb_value(value: duckdb::types::Value, utc: bool) -> Value {
                 .collect(),
         )),
         D::Union(inner) => duckdb_value(*inner, utc),
+        // The enum is non-exhaustive. Show a type added later as text rather than as NULL.
+        other => Value::String(format!("{other:?}")),
     }
 }
 

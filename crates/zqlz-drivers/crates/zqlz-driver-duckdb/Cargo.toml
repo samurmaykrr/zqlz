@@ -19,7 +19,10 @@ tokio = { workspace = true, features = ["sync"] }
 chrono.workspace = true
 uuid.workspace = true
 serde_json.workspace = true
-duckdb = { version = "1.0", features = ["bundled"] }
+# 1.10504 is the first release that builds with MSVC 14.51 and later: older ones bundle an fmt that uses
+# stdext::checked_array_iterator, which that toolset removed.
+# The crate encodes the DuckDB version (1.10506 is DuckDB 1.5.6), so the upper bound keeps DuckDB 2.0 out.
+duckdb = { version = ">=1.10504, <1.20000", features = ["bundled"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }
