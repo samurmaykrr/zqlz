@@ -7,7 +7,7 @@ use crate::MySqlConnectOptions;
 use std::time::Duration;
 
 fn enabled() -> bool {
-    std::env::var("ZQLZ_MYSQL_INTEGRATION").as_deref() == Ok("1")
+    zqlz_live_tests::enabled("mysql", "ZQLZ_MYSQL_INTEGRATION")
 }
 
 fn env(name: &str, default: &str) -> String {
@@ -31,7 +31,6 @@ fn options(database: Option<&str>) -> MySqlConnectOptions {
 /// A connection with a fresh scratch database selected on the session.
 async fn scratch_connection(name: &str) -> Option<Arc<MySqlConnection>> {
     if !enabled() {
-        eprintln!("skipping live MySQL test; set ZQLZ_MYSQL_INTEGRATION=1");
         return None;
     }
     let default_db = env("DATABASE", "mysql");
@@ -672,12 +671,10 @@ async fn a_lost_session_reconnects_and_says_so() {
 }
 
 /// Timing of a wide 200k-row read, to catch superlinear behaviour in the driver.
-/// Read-only. Opt in with `ZQLZ_MYSQL_PERF=1`.
+/// Read-only.
 #[tokio::test]
+#[ignore = "times a server that holds the erp_lab data"]
 async fn wide_result_scales_linearly() {
-    if !enabled() || std::env::var("ZQLZ_MYSQL_PERF").as_deref() != Ok("1") {
-        return;
-    }
     let db = MySqlConnection::connect(options(Some("erp_lab")))
         .await
         .unwrap();
@@ -709,8 +706,8 @@ async fn vector_columns_read_as_text() {
         .execute("CREATE TABLE v (id INT PRIMARY KEY, e VECTOR(3))", &[])
         .await;
     if created.is_err() {
-        eprintln!("skipping: the server has no VECTOR");
         drop_scratch(&db, "vector").await;
+        zqlz_live_tests::skip("mysql", "the server has no VECTOR");
         return;
     }
     let version = db.query("SELECT VERSION()", &[]).await.unwrap();

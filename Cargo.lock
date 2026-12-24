@@ -6632,6 +6632,7 @@ dependencies = [
  "uuid",
  "zqlz-analyzer",
  "zqlz-core",
+ "zqlz-live-tests",
  "zqlz-schema-engine",
 ]
 
@@ -6684,6 +6685,7 @@ dependencies = [
  "uuid",
  "zqlz-analyzer",
  "zqlz-core",
+ "zqlz-live-tests",
  "zqlz-schema-engine",
 ]
 
@@ -6710,6 +6712,7 @@ dependencies = [
  "uuid",
  "zqlz-analyzer",
  "zqlz-core",
+ "zqlz-live-tests",
  "zqlz-schema-engine",
 ]
 
@@ -6731,9 +6734,11 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tracing",
+ "url",
  "uuid",
  "zqlz-analyzer",
  "zqlz-core",
+ "zqlz-live-tests",
  "zqlz-schema-engine",
 ]
 
@@ -6755,6 +6760,7 @@ dependencies = [
  "url",
  "uuid",
  "zqlz-core",
+ "zqlz-live-tests",
 ]
 
 [[package]]
@@ -6787,6 +6793,7 @@ dependencies = [
  "uuid",
  "zqlz-core",
  "zqlz-driver-sqlite",
+ "zqlz-live-tests",
  "zqlz-schema-engine",
 ]
 
@@ -6838,6 +6845,10 @@ dependencies = [
  "uuid",
  "zqlz-core",
 ]
+
+[[package]]
+name = "zqlz-live-tests"
+version = "0.1.0"
 
 [[package]]
 name = "zqlz-schema-engine"

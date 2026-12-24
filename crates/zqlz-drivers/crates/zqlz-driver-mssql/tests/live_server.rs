@@ -26,16 +26,7 @@ fn config_from_url(url: &str, database: Option<&str>) -> ConnectionConfig {
 }
 
 async fn connect() -> Option<Arc<dyn Connection>> {
-    let Ok(url) = std::env::var("ZQLZ_IT_MSSQL_URL") else {
-        let required = std::env::var("ZQLZ_IT_REQUIRED")
-            .is_ok_and(|value| value.split(',').any(|entry| entry.trim() == "mssql"));
-        assert!(
-            !required,
-            "mssql is required by ZQLZ_IT_REQUIRED but ZQLZ_IT_MSSQL_URL is not set"
-        );
-        eprintln!("skipping mssql test: ZQLZ_IT_MSSQL_URL is not set");
-        return None;
-    };
+    let url = zqlz_live_tests::variable("mssql", "ZQLZ_IT_MSSQL_URL")?;
     let database = url::Url::parse(&url)
         .expect("valid ZQLZ_IT_MSSQL_URL")
         .path()

@@ -36,6 +36,7 @@ openssl = "0.10"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }
+zqlz-live-tests.workspace = true
 tempfile.workspace = true
 native-tls.workspace = true
 

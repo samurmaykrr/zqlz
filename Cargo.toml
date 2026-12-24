@@ -20,6 +20,7 @@ members = [
     "crates/zqlz-cli",
     "crates/zqlz-ipc",
     "crates/zqlz-internal-storage",
+    "crates/zqlz-live-tests",
 ]
 default-members = ["crates/zqlz-cli"]
 
@@ -126,6 +127,7 @@ zqlz-driver-clickhouse = { path = "crates/zqlz-drivers/crates/zqlz-driver-clickh
 zqlz-analyzer = { path = "crates/zqlz-analyzer" }
 zqlz-agent-clients = { path = "crates/zqlz-agent-clients" }
 zqlz-ipc = { path = "crates/zqlz-ipc" }
+zqlz-live-tests = { path = "crates/zqlz-live-tests" }
 
 [profile.dev]
 opt-level = 0

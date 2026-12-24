@@ -8,12 +8,14 @@ use zqlz_driver_clickhouse::ClickHouseDriver;
 
 fn test_config() -> ConnectionConfig {
     let mut config = ConnectionConfig::new("clickhouse", "ClickHouse Test");
-    config.port = 8123;
+    config.host = std::env::var("CLICKHOUSE_HOST").unwrap_or_else(|_| "localhost".to_string());
+    config.port = std::env::var("CLICKHOUSE_PORT")
+        .ok()
+        .and_then(|port| port.parse().ok())
+        .unwrap_or(8123);
     config.database = Some("default".to_string());
     config.username = Some("default".to_string());
-    config
-        .params
-        .insert("host".to_string(), "localhost".to_string());
+    config.password = std::env::var("CLICKHOUSE_PASSWORD").ok();
     config
 }
 

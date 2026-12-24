@@ -330,7 +330,7 @@ mod tests {
     /// Needs `ZQLZ_IT_REDIS_URL`, like the Pro report tests.
     #[tokio::test]
     async fn blocks_run_against_a_real_server() {
-        let Ok(url) = std::env::var("ZQLZ_IT_REDIS_URL") else {
+        let Some(url) = zqlz_live_tests::variable("redis", "ZQLZ_IT_REDIS_URL") else {
             return;
         };
         let client = redis::Client::open(url.as_str()).unwrap();

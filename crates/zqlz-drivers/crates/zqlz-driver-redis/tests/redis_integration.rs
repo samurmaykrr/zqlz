@@ -6,7 +6,7 @@ use zqlz_core::{
 use zqlz_driver_redis::RedisDriver;
 
 fn integration_enabled() -> bool {
-    std::env::var("ZQLZ_REDIS_INTEGRATION").ok().as_deref() == Some("1")
+    zqlz_live_tests::enabled("redis", "ZQLZ_REDIS_INTEGRATION")
 }
 
 fn redis_config(database: u16) -> ConnectionConfig {
@@ -49,7 +49,6 @@ async fn connect_redis(database: u16) -> Arc<dyn zqlz_core::Connection> {
 #[tokio::test]
 async fn live_redis_key_value_roundtrip() {
     if !integration_enabled() {
-        eprintln!("skipping Redis integration test; set ZQLZ_REDIS_INTEGRATION=1");
         return;
     }
 
@@ -155,7 +154,6 @@ async fn live_redis_key_value_roundtrip() {
 #[tokio::test]
 async fn live_redis_database_scope_is_enforced() {
     if !integration_enabled() {
-        eprintln!("skipping Redis integration test; set ZQLZ_REDIS_INTEGRATION=1");
         return;
     }
 
@@ -211,7 +209,6 @@ async fn live_redis_database_scope_is_enforced() {
 #[tokio::test]
 async fn live_redis_save_key_refuses_target_collision() {
     if !integration_enabled() {
-        eprintln!("skipping Redis integration test; set ZQLZ_REDIS_INTEGRATION=1");
         return;
     }
 
@@ -287,7 +284,6 @@ async fn live_redis_save_key_refuses_target_collision() {
 #[tokio::test]
 async fn live_redis_execute_returns_the_reply() {
     if !integration_enabled() {
-        eprintln!("skipping Redis integration test; set ZQLZ_REDIS_INTEGRATION=1");
         return;
     }
 

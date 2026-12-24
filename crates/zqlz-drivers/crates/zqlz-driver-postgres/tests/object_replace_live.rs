@@ -61,7 +61,7 @@ async fn opened_definition(connection: &Arc<dyn Connection>, object: &DatabaseOb
 
 #[tokio::test]
 async fn postgres_objects_save_back_unchanged() {
-    if std::env::var("ZQLZ_OBJECT_REPLACE_LIVE").ok().as_deref() != Some("1") {
+    if !zqlz_live_tests::enabled("postgres", "ZQLZ_OBJECT_REPLACE_LIVE") {
         return;
     }
     let connection = connect().await;
