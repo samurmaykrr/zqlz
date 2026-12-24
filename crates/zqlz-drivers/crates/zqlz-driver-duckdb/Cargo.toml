@@ -12,17 +12,22 @@ path = "src/zqlz_driver_duckdb.rs"
 
 [dependencies]
 zqlz-core.workspace = true
+zqlz-analyzer.workspace = true
 zqlz-schema-engine.workspace = true
 async-trait.workspace = true
 tracing.workspace = true
-tokio = { workspace = true, features = ["sync"] }
 chrono.workspace = true
 uuid.workspace = true
+parking_lot.workspace = true
 serde_json.workspace = true
-# 1.10504 is the first release that builds with MSVC 14.51 and later: older ones bundle an fmt that uses
-# stdext::checked_array_iterator, which that toolset removed.
-# The crate encodes the DuckDB version (1.10506 is DuckDB 1.5.6), so the upper bound keeps DuckDB 2.0 out.
-duckdb = { version = ">=1.10504, <1.20000", features = ["bundled"] }
+# The crate encodes the DuckDB version (1.20001 is DuckDB 2.0.1), so the upper bound keeps DuckDB 3
+# out. Releases before 1.10504 do not build with MSVC 14.51.
+duckdb = { version = ">=1.20001, <1.30000", features = [
+    "bundled",
+    "bundled-icu",
+    "json",
+    "parquet",
+] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }

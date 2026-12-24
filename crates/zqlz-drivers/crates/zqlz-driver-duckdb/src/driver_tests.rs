@@ -34,7 +34,7 @@ fn test_duckdb_capabilities() {
     let caps = driver.capabilities();
 
     assert!(caps.supports_transactions);
-    assert!(caps.supports_savepoints);
+    assert!(!caps.supports_savepoints); // Not implemented by DuckDB
     assert!(caps.supports_prepared_statements);
     assert!(caps.supports_multiple_statements);
     assert!(caps.supports_returning);
@@ -48,9 +48,9 @@ fn test_duckdb_capabilities() {
     assert!(caps.supports_foreign_keys);
     assert!(caps.supports_views);
     assert!(!caps.supports_stored_procedures); // DuckDB doesn't support stored procedures
-    assert!(!caps.supports_triggers); // DuckDB doesn't support triggers
+    assert!(caps.supports_triggers); // Since DuckDB 2.0
     assert!(!caps.supports_ssl); // File-based
-    assert_eq!(caps.max_identifier_length, Some(255));
+    assert_eq!(caps.max_identifier_length, None);
 }
 
 #[test]
@@ -476,4 +476,403 @@ async fn update_cell_matches_null_identifying_values_with_is_null() {
         .await
         .expect("update");
     assert_eq!(affected, 1);
+}
+
+/// The first row of `sql` on `connection`.
+async fn first_row(connection: &Arc<dyn Connection>, sql: &str) -> Vec<Value> {
+    let result = connection.query(sql, &[]).await.expect(sql);
+    result.rows.into_iter().next().expect("a row").values
+}
+
+async fn memory() -> Arc<dyn Connection> {
+    DuckDbDriver::new()
+        .connect(&ConnectionConfig::new("duckdb", "Test"))
+        .await
+        .expect("connect")
+}
+
+#[tokio::test]
+async fn every_type_of_the_engine_can_be_read() {
+    let connection = memory().await;
+    // DuckDB's own table with a column of each type, holding its extremes and a null.
+    let result = connection
+        .query("SELECT * FROM test_all_types()", &[])
+        .await
+        .expect("all types");
+    assert_eq!(result.rows.len(), 3);
+    for (column, value) in result.columns.iter().zip(&result.rows[2].values) {
+        assert!(value.is_null(), "{} should be null", column.name);
+    }
+    for (column, value) in result.columns.iter().zip(&result.rows[0].values) {
+        assert!(!value.is_null(), "{} should have a value", column.name);
+    }
+}
+
+#[tokio::test]
+async fn values_without_a_rust_type_read_as_duckdb_writes_them() {
+    let connection = memory().await;
+    let row = first_row(
+        &connection,
+        "SELECT '10110'::BIT AS bits,
+                170141183460469231731687303715884105727::HUGEINT AS huge,
+                340282366920938463463374607431768211455::UHUGEINT AS uhuge,
+                12345678901234567890123456789012345678901234567890::BIGNUM AS big,
+                union_value(n := 5) AS choice,
+                [1, 2, 3]::INTEGER[3] AS fixed,
+                'infinity'::TIMESTAMP AS never,
+                TIME '10:20:30' AS t,
+                '{\"a\": [1, 2]}'::JSON AS j,
+                'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::UUID AS u,
+                INTERVAL '1 year 2 months 3 days 04:05:06.5' AS i,
+                '\\xAA'::BLOB AS b,
+                {'a': 1}::VARIANT AS v",
+    )
+    .await;
+    assert_eq!(row[0], Value::String("10110".into()));
+    assert_eq!(
+        row[1].to_string(),
+        "170141183460469231731687303715884105727"
+    );
+    assert_eq!(
+        row[2].to_string(),
+        "340282366920938463463374607431768211455"
+    );
+    assert_eq!(
+        row[3].to_string(),
+        "12345678901234567890123456789012345678901234567890"
+    );
+    assert_eq!(row[6], Value::String("infinity".into()));
+    // Kept as written: parsing it would reorder keys and round large numbers.
+    assert_eq!(row[8], Value::String(r#"{"a": [1, 2]}"#.into()));
+    assert!(matches!(row[9], Value::Uuid(_)), "{:?}", row[9]);
+    assert_eq!(
+        row[10],
+        Value::String("1 year 2 months 3 days 04:05:06.5".into())
+    );
+    assert_eq!(row[11], Value::Bytes(vec![0xAA]));
+    for (index, value) in row.iter().enumerate() {
+        assert!(!value.is_null(), "column {index} is null");
+    }
+}
+
+#[tokio::test]
+async fn statements_with_parameters_bind_and_describe() {
+    let connection = memory().await;
+    connection
+        .execute("CREATE TABLE p (id INTEGER, tags VARCHAR[], bits BIT)", &[])
+        .await
+        .expect("create");
+    let result = connection
+        .query(
+            "INSERT INTO p VALUES (?, ['a'], '101'::BIT) RETURNING *",
+            &[Value::Int64(7)],
+        )
+        .await
+        .expect("returning");
+    assert_eq!(
+        result.rows.len(),
+        1,
+        "a converted column must not run twice"
+    );
+    assert_eq!(result.columns[2].name, "bits");
+    assert_eq!(result.rows[0].values[0].to_string(), "7");
+    assert_eq!(result.rows[0].values[2], Value::String("101".into()));
+    let count = first_row(&connection, "SELECT count(*) FROM p").await;
+    assert_eq!(count[0].as_i64(), Some(1));
+}
+
+#[tokio::test]
+async fn cancel_stops_a_running_query() {
+    let connection = memory().await;
+    let handle = connection.cancel_handle().expect("cancel handle");
+    let running = {
+        let connection = connection.clone();
+        std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("runtime")
+                .block_on(connection.query(
+                    "SELECT sum(a.range * b.range) FROM range(10000000) a, range(1000000) b",
+                    &[],
+                ))
+        })
+    };
+    // Pressed until it lands, since the query may not have started at the first press.
+    while !running.is_finished() {
+        handle.cancel();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let error = running.join().expect("thread").expect_err("cancelled");
+    assert!(
+        matches!(error, zqlz_core::ZqlzError::Cancelled),
+        "{error:?}"
+    );
+    // The connection still works.
+    first_row(&connection, "SELECT 1").await;
+}
+
+#[tokio::test]
+async fn options_open_encrypted_files_and_attach_others() {
+    let folder = std::env::temp_dir().join(format!("zqlz-duckdb-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let path = |name: &str| folder.join(name).display().to_string();
+    let config = |name: &str, params: &[(&str, &str)]| {
+        params.iter().fold(
+            ConnectionConfig::new("duckdb", "Options").with_param("path", path(name)),
+            |config, (key, value)| config.with_param(key, *value),
+        )
+    };
+    let driver = DuckDbDriver::new();
+
+    let secret = driver
+        .connect(&config("secret.duckdb", &[("encryption_key", "pass")]))
+        .await
+        .expect("create encrypted");
+    let twice = driver
+        .connect(&config("secret.duckdb", &[("encryption_key", "pass")]))
+        .await
+        .expect("second connection");
+    assert!(
+        driver
+            .connect(&config("secret.duckdb", &[("encryption_key", "wrong")]))
+            .await
+            .is_err()
+    );
+    secret
+        .execute("CREATE TABLE t AS SELECT 42 AS a", &[])
+        .await
+        .expect("write");
+    assert_eq!(
+        first_row(&twice, "SELECT a FROM t").await[0].as_i64(),
+        Some(42)
+    );
+    drop((secret, twice));
+
+    assert!(
+        driver.connect(&config("secret.duckdb", &[])).await.is_err(),
+        "an encrypted file must not open without its key"
+    );
+
+    let main_config = config(
+        "main.duckdb",
+        &[
+            ("attach", &format!("extra={}", path("extra.duckdb"))),
+            ("threads", "2"),
+            ("memory_limit", "500MB"),
+            (
+                "init_commands",
+                "CREATE TABLE IF NOT EXISTS seeded (a INTEGER); SET VARIABLE x = 5",
+            ),
+        ],
+    );
+    let main = driver
+        .connect(&main_config)
+        .await
+        .expect("open with options");
+    assert_eq!(
+        first_row(&main, "SELECT current_setting('threads'), getvariable('x')").await[1].as_i64(),
+        Some(5)
+    );
+    main.execute("CREATE TABLE extra.main.e (id INTEGER)", &[])
+        .await
+        .expect("write to attached");
+    let tables: Vec<String> = main
+        .as_schema_introspection()
+        .expect("introspection")
+        .list_tables(None)
+        .await
+        .expect("tables")
+        .into_iter()
+        .map(|table| table.name)
+        .collect();
+    assert_eq!(tables, ["seeded", "extra.main.e"]);
+
+    let again = driver.connect(&main_config).await.expect("open again");
+    first_row(&again, "SELECT count(*) FROM extra.main.e").await;
+
+    drop((main, again));
+    std::fs::remove_dir_all(&folder).expect("clean up");
+}
+
+#[tokio::test]
+async fn cells_of_nested_types_are_edited_by_type() {
+    let connection = memory().await;
+    connection
+        .execute(
+            "CREATE TABLE n (id INTEGER PRIMARY KEY, l INTEGER[], s STRUCT(a INTEGER, b VARCHAR),
+                             m MAP(VARCHAR, INTEGER), j JSON, d DECIMAL(10, 2), i INTERVAL, b BIT,
+                             v VARIANT)",
+            &[],
+        )
+        .await
+        .expect("create");
+    connection
+        .execute("INSERT INTO n (id) VALUES (1)", &[])
+        .await
+        .expect("insert");
+    for (column, data_type, value, expected) in [
+        (
+            "l",
+            "INTEGER[]",
+            Value::Json(serde_json::json!([1, 2])),
+            "[1, 2]",
+        ),
+        (
+            "s",
+            "STRUCT(a INTEGER, b VARCHAR)",
+            Value::Json(serde_json::json!({"a": 1, "b": "x"})),
+            "{'a': 1, 'b': x}",
+        ),
+        (
+            "m",
+            "MAP(VARCHAR, INTEGER)",
+            Value::Json(serde_json::json!({"k": 9})),
+            "{k=9}",
+        ),
+        (
+            "j",
+            "JSON",
+            Value::Json(serde_json::json!({"k": [1]})),
+            "{\"k\":[1]}",
+        ),
+        ("d", "DECIMAL(10,2)", Value::String("12.50".into()), "12.50"),
+        ("i", "INTERVAL", Value::String("3 days".into()), "3 days"),
+        ("b", "BIT", Value::String("1010".into()), "1010"),
+        (
+            "v",
+            "VARIANT",
+            Value::Json(serde_json::json!({"a": 1})),
+            "{'a': 1}",
+        ),
+    ] {
+        let affected = connection
+            .update_cell(zqlz_core::CellUpdateRequest {
+                table_name: "n".to_string(),
+                column_name: column.to_string(),
+                column_type: Some(data_type.to_string()),
+                row_column_types: Vec::new(),
+                new_value: Some(value),
+                row_identifier: zqlz_core::RowIdentifier::PrimaryKey(vec![(
+                    "id".to_string(),
+                    Value::Int64(1),
+                )]),
+            })
+            .await
+            .unwrap_or_else(|error| panic!("{column}: {error}"));
+        assert_eq!(affected, 1, "{column}");
+        let text = first_row(&connection, &format!("SELECT {column}::VARCHAR FROM n")).await;
+        assert_eq!(text[0], Value::String(expected.into()), "{column}");
+    }
+}
+
+#[test]
+fn completions_match_the_functions_of_the_bundled_engine() {
+    let connection = duckdb::Connection::open_in_memory().expect("open");
+    let mut statement = connection
+        .prepare(
+            "SELECT DISTINCT upper(function_name) FROM duckdb_functions()
+             WHERE internal AND regexp_matches(function_name, '^[a-zA-Z][a-zA-Z_0-9]*$')
+               AND NOT regexp_matches(function_name, '^(icu_)?collate_|^test_|^python_|^arrow_scan|^pandas_scan')",
+        )
+        .expect("prepare");
+    let engine: std::collections::BTreeSet<String> = statement
+        .query_map([], |row| row.get(0))
+        .expect("query")
+        .collect::<duckdb::Result<_>>()
+        .expect("names");
+    let dialect = duckdb_dialect();
+    let offered: std::collections::BTreeSet<String> = dialect
+        .function_names()
+        .map(str::to_ascii_uppercase)
+        .collect();
+    let missing: Vec<_> = engine.difference(&offered).collect();
+    assert!(missing.is_empty(), "not offered: {missing:?}");
+}
+
+#[tokio::test]
+async fn a_plan_with_measurements_is_parsed() {
+    let connection = memory().await;
+    connection
+        .execute("CREATE TABLE t AS SELECT range AS id FROM range(1000)", &[])
+        .await
+        .expect("create");
+    let config = connection.explain_config();
+    let sql =
+        "SELECT a.id, count(*) FROM t a JOIN t b ON a.id = b.id WHERE a.id > 10 GROUP BY a.id";
+    for format in [
+        config.query_plan_format.as_ref().expect("plan format"),
+        config.analyze_format.as_ref().expect("analyze format"),
+    ] {
+        let result = connection
+            .query(&format.replace("{sql}", sql), &[])
+            .await
+            .expect("explain");
+        parse_duckdb_explain_result(&result)
+            .unwrap_or_else(|| panic!("no plan in {:?}", result.rows));
+    }
+}
+
+#[tokio::test]
+async fn connections_to_one_file_share_its_database() {
+    let folder = std::env::temp_dir().join(format!("zqlz-duckdb-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let config = ConnectionConfig::new("duckdb", "Shared")
+        .with_param("path", folder.join("shared.duckdb").display().to_string());
+    let driver = DuckDbDriver::new();
+    let first = driver.connect(&config).await.expect("first");
+    let second = driver.connect(&config).await.expect("second");
+    for (writer, reader, id) in [(&first, &second, 1), (&second, &first, 2)] {
+        writer
+            .execute("CREATE TABLE IF NOT EXISTS t (id INTEGER)", &[])
+            .await
+            .expect("create");
+        writer
+            .execute(&format!("INSERT INTO t VALUES ({id})"), &[])
+            .await
+            .expect("insert");
+        assert_eq!(row_count(reader).await, Some(id));
+    }
+
+    // An agent's session sees the same rows but cannot change them, whatever it sends.
+    let agent = driver
+        .connect(
+            &config
+                .clone()
+                .with_param(zqlz_core::READ_ONLY_SESSION_PARAM, "true"),
+        )
+        .await
+        .expect("read-only session");
+    assert_eq!(row_count(&agent).await, Some(2));
+    let transaction = agent.begin_transaction().await.expect("begin");
+    for write in [
+        "DELETE FROM t",
+        "COMMIT; DELETE FROM t",
+        "/* */ rollback; DELETE FROM t",
+        "WITH gone AS (DELETE FROM t RETURNING id) SELECT * FROM gone",
+        "EXPLAIN ANALYZE DELETE FROM t",
+        "SELECT 1; DROP TABLE t",
+        "PREPARE gone AS DELETE FROM t; EXECUTE gone",
+    ] {
+        assert!(agent.query(write, &[]).await.is_err(), "{write}");
+    }
+    transaction.rollback().await.expect("rollback");
+    for write in ["DELETE FROM t", "SELECT 1; COMMIT; DELETE FROM t"] {
+        assert!(agent.execute(write, &[]).await.is_err(), "{write}");
+    }
+    assert_eq!(row_count(&first).await, Some(2));
+
+    // Attaching the open file elsewhere would open it a second time.
+    let attaching = ConnectionConfig::new("duckdb", "Attaching")
+        .with_param("attach", folder.join("shared.duckdb").display().to_string());
+    assert!(driver.connect(&attaching).await.is_err());
+
+    drop((first, second, agent));
+    let alone = ConnectionConfig::new("duckdb", "Read only")
+        .with_param("path", folder.join("shared.duckdb").display().to_string())
+        .with_param("access_mode", "read_only");
+    let reader = driver.connect(&alone).await.expect("read-only file");
+    assert_eq!(row_count(&reader).await, Some(2));
+    assert!(reader.execute("DELETE FROM t", &[]).await.is_err());
+    drop(reader);
+    std::fs::remove_dir_all(&folder).expect("clean up");
 }

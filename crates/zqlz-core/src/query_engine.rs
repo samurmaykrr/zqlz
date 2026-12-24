@@ -189,6 +189,8 @@ impl QueryEngine {
                 matches!(
                     word.as_str(),
                     "SELECT" | "WITH" | "SHOW" | "DESCRIBE" | "EXPLAIN"
+                    // Only DuckDB starts a statement with these.
+                        | "FROM" | "SUMMARIZE" | "PIVOT" | "UNPIVOT"
                 )
             }),
         }
@@ -241,6 +243,15 @@ impl QueryEngine {
                             strip_leading_comments(statement),
                             family,
                         )
+                    })
+            }
+            DialectFamily::DuckDb => {
+                let statements = split_sql_statements_for_dialect(sql, SqlLexDialect::Standard);
+                !statements.is_empty()
+                    && statements.iter().all(|statement| {
+                        let statement = strip_leading_comments(statement);
+                        generic_is_read_only(&GenericDialect {}, statement, family)
+                            || duckdb_query_is_read_only(statement)
                     })
             }
             _ => {
@@ -887,6 +898,46 @@ fn generic_is_read_only(
     }
 }
 
+/// Judges the queries of DuckDB that the parser does not know (`FROM t`, `SUMMARIZE t`,
+/// `PIVOT t ON c`) by their words. Inside a query only a data-modifying CTE writes, and that
+/// needs its keyword.
+fn duckdb_query_is_read_only(statement: &str) -> bool {
+    const QUERIES: &[&str] = &[
+        "SELECT",
+        "FROM",
+        "WITH",
+        "VALUES",
+        "SUMMARIZE",
+        "DESCRIBE",
+        "PIVOT",
+        "UNPIVOT",
+    ];
+    const WRITES: &[&str] = &[
+        "insert", "update", "delete", "merge", "into", "create", "drop", "alter", "copy", "call",
+        "execute",
+    ];
+    let dialect = GenericDialect {};
+    // Escapes and dollar quotes are read differently by the tokenizer and by DuckDB.
+    if statement.contains(['\\', '$']) || statement.contains("/*!") {
+        return false;
+    }
+    let Ok(tokens) = Tokenizer::new(&dialect, statement).tokenize() else {
+        return false;
+    };
+    first_sql_word(statement, &dialect).is_some_and(|word| QUERIES.contains(&word.as_str()))
+        && !tokens.iter().any(|token| match token {
+            Token::SemiColon => true,
+            Token::Word(word) => {
+                word.quote_style.is_none()
+                    && WRITES
+                        .iter()
+                        .any(|write| word.value.eq_ignore_ascii_case(write))
+            }
+            _ => false,
+        })
+        && !calls_side_effecting_function(&dialect, statement, DialectFamily::DuckDb, false)
+}
+
 /// `DECLARE @x int = ...` only creates variables that end with the batch. Cursors are not
 /// variables, and the initial value is checked like any other expression by
 /// [`calls_side_effecting_function`].
@@ -1213,8 +1264,61 @@ const CLICKHOUSE_FUNCTIONS: &[&str] = &[
     "odbc",
     "executable",
 ];
-const DUCKDB_FUNCTIONS: &[&str] = &["glob", "parquet_scan", "sniff_csv"];
-const DUCKDB_FUNCTION_PREFIXES: &[&str] = &["read_"];
+const DUCKDB_FUNCTIONS: &[&str] = &[
+    "glob",
+    "sniff_csv",
+    "getenv",
+    "which_secret",
+    // run the SQL text, or read the table or file, they are given the name of
+    "query",
+    "query_table",
+    "json_execute_serialized_sql",
+    // change the instance every connection to the file shares
+    "checkpoint",
+    "force_checkpoint",
+    "enable_logging",
+    "disable_logging",
+    "truncate_duckdb_logs",
+    "write_log",
+    "enable_profiling",
+    "disable_profiling",
+    "add_grammar_extension",
+    "remove_grammar_extension",
+    "register_external_resource",
+    "register_external_resource_type",
+    "deregister_external_resource",
+    "create_external_resource",
+    "destroy_external_resource",
+    // from extensions
+    "st_read",
+    "st_read_meta",
+    "st_drivers",
+    "iceberg_scan",
+    "iceberg_metadata",
+    "iceberg_snapshots",
+    "delta_scan",
+    "http_get",
+    "http_post",
+    "load_aws_credentials",
+];
+/// What else a table, and so a file, can follow.
+const DUCKDB_FROM_KEYWORDS: &[&str] = &[
+    "describe",
+    "desc",
+    "summarize",
+    "show",
+    "table",
+    "pivot",
+    "unpivot",
+];
+const DUCKDB_FUNCTION_PREFIXES: &[&str] = &[
+    "read_",
+    "parquet_",
+    "sqlite_",
+    "postgres_",
+    "mysql_",
+    "quack_",
+];
 const MSSQL_FUNCTIONS: &[&str] = &[
     "openrowset",
     "openquery",
@@ -1309,7 +1413,8 @@ fn calls_side_effecting_function(
         if matches!(token, Token::Assignment) {
             return true;
         }
-        // DuckDB reads `FROM 'data.csv'` and `FROM "/path/x.parquet"` as files.
+        // DuckDB reads `FROM 'data.csv'`, `DESCRIBE 'data.csv'` and `FROM "/path/x.parquet"`
+        // as files.
         let from_target = std::mem::take(&mut after_from);
         match token {
             Token::LParen => depth += 1,
@@ -1351,6 +1456,10 @@ fn calls_side_effecting_function(
                 word.value.eq_ignore_ascii_case("from") || word.value.eq_ignore_ascii_case("join");
             if after_from {
                 from_list_depth = Some(depth);
+            } else if duckdb_files {
+                after_from = DUCKDB_FROM_KEYWORDS
+                    .iter()
+                    .any(|keyword| word.value.eq_ignore_ascii_case(keyword));
             }
             if word.value.eq_ignore_ascii_case("procedure")
                 && matches!(significant.peek(), Some(Token::Word(next))
@@ -3768,6 +3877,67 @@ mod tests {
             ("duckdb", "COPY (SELECT 1) TO '/tmp/x'", false),
             ("duckdb", "ATTACH 'x.db'", false),
             ("duckdb", "INSTALL httpfs", false),
+            ("duckdb", "SELECT * FROM query('SELECT * FROM t')", false),
+            ("duckdb", "FROM query_table('x.csv')", false),
+            ("duckdb", "FROM read_duckdb('/tmp/other.db')", false),
+            ("duckdb", "FROM \"read_text\"('/etc/passwd')", false),
+            ("duckdb", "SELECT * FROM parquet_metadata('/tmp/x')", false),
+            (
+                "duckdb",
+                "SELECT * FROM postgres_query('db', 'SELECT 1')",
+                false,
+            ),
+            ("duckdb", "SELECT getenv('HOME')", false),
+            ("duckdb", "SELECT 'HOME'.getenv()", false),
+            ("duckdb", "SELECT write_log('x')", false),
+            ("duckdb", "SELECT * FROM checkpoint()", false),
+            ("duckdb", "CALL enable_logging()", false),
+            ("duckdb", "FROM '/etc/passwd.csv'", false),
+            ("duckdb", "FROM '/etc/passwd.csv' SELECT *", false),
+            ("duckdb", "SUMMARIZE '/etc/passwd.csv'", false),
+            ("duckdb", "SUMMARIZE FROM '/etc/passwd.csv'", false),
+            ("duckdb", "DESCRIBE '/etc/passwd.csv'", false),
+            ("duckdb", "TABLE '/etc/passwd.csv'", false),
+            ("duckdb", "PIVOT '/etc/passwd.csv' ON a", false),
+            ("duckdb", "UNPIVOT \"/etc/passwd.csv\" ON a", false),
+            ("duckdb", "WITH x AS (FROM 'a.csv') SELECT * FROM x", false),
+            ("duckdb", "SELECT * FROM t POSITIONAL JOIN 'a.csv'", false),
+            ("duckdb", "PRAGMA import_database('/tmp/x')", false),
+            ("duckdb", "PRAGMA disable_checkpoint_on_shutdown", false),
+            ("duckdb", "EXPORT DATABASE '/tmp/x'", false),
+            ("duckdb", "LOAD spatial", false),
+            ("duckdb", "SET threads = 1", false),
+            ("duckdb", "CREATE SECRET (TYPE s3)", false),
+            ("duckdb", "COPY t FROM 'x.csv'", false),
+            ("duckdb", "FROM t; DELETE FROM t", false),
+            ("duckdb", "FROM (DELETE FROM t RETURNING *)", false),
+            (
+                "duckdb",
+                "WITH x AS (UPDATE t SET a = 1 RETURNING a) FROM x",
+                false,
+            ),
+            ("duckdb", "FROM t SELECT nextval('s')", false),
+            ("duckdb", "FROM t SELECT 'a\\'; DROP TABLE t; --'", false),
+            ("duckdb", "FROM t SELECT read_text('/etc/passwd')", false),
+            ("duckdb", "FROM t", true),
+            ("duckdb", "FROM t; SUMMARIZE t;", true),
+            ("duckdb", "SUMMARIZE SELECT * FROM t", true),
+            (
+                "duckdb",
+                "SELECT list_transform(l, lambda x: x + 1) FROM t",
+                true,
+            ),
+            ("duckdb", "SELECT * FROM a ASOF JOIN b USING (k, t)", true),
+            ("duckdb", "FROM t SELECT a WHERE a > 1", true),
+            ("duckdb", "SUMMARIZE t", true),
+            ("duckdb", "DESCRIBE t", true),
+            ("duckdb", "SHOW TABLES", true),
+            ("duckdb", "PIVOT t ON a USING sum(b)", true),
+            (
+                "duckdb",
+                "SELECT * EXCLUDE (a) FROM t QUALIFY row_number() OVER () = 1",
+                true,
+            ),
             ("sqlite", "SELECT load_extension('x')", false),
             ("turso", "SELECT writefile('a','b')", false),
             ("postgresql", "SELECT pg_stat_statements_reset()", false),

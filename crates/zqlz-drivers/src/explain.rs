@@ -78,6 +78,19 @@ pub fn parse_explain_plan(
                 None
             }
         }
+        ExplainParserKind::Raw if dialect_id == Some("duckdb") => {
+            #[cfg(feature = "duckdb")]
+            {
+                query_plan
+                    .and_then(crate::duckdb::parse_duckdb_explain_result)
+                    .or_else(|| raw_output.and_then(crate::duckdb::parse_duckdb_explain_result))
+            }
+            #[cfg(not(feature = "duckdb"))]
+            {
+                let _ = (raw_output, query_plan);
+                None
+            }
+        }
         ExplainParserKind::Raw | ExplainParserKind::None => None,
     }
 }
