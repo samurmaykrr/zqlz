@@ -3,7 +3,7 @@
 use super::*;
 use zqlz_core::{
     ConnectionConfig, DatabaseDriver, HighlightQueryLanguage, ParameterPlaceholderCapability,
-    TreeSitterGrammar, Value, syntax_driver_capabilities_from_bundle,
+    TreeSitterGrammar, syntax_driver_capabilities_from_bundle,
 };
 
 mod driver_metadata_tests {
@@ -108,7 +108,7 @@ mod driver_capabilities_tests {
         let caps = driver.capabilities();
         assert!(caps.supports_prepared_statements);
         assert!(caps.supports_multiple_statements);
-        assert!(caps.supports_upsert);
+        assert!(!caps.supports_upsert); // An insert never replaces a row
         assert!(caps.supports_ssl);
         assert!(caps.supports_explain);
         assert!(caps.supports_cancellation);
@@ -605,101 +605,5 @@ mod data_type_tests {
 
         assert!(type_names.contains(&"SimpleAggregateFunction"));
         assert!(type_names.contains(&"AggregateFunction"));
-    }
-}
-
-mod json_to_value_tests {
-    use super::*;
-
-    #[test]
-    fn test_json_null() {
-        let json = serde_json::Value::Null;
-        let value = json_to_value(&json);
-        assert!(matches!(value, Value::Null));
-    }
-
-    #[test]
-    fn test_json_bool() {
-        let json = serde_json::Value::Bool(true);
-        let value = json_to_value(&json);
-        assert!(matches!(value, Value::Bool(true)));
-
-        let json = serde_json::Value::Bool(false);
-        let value = json_to_value(&json);
-        assert!(matches!(value, Value::Bool(false)));
-    }
-
-    #[test]
-    fn test_json_integer() {
-        let json = serde_json::json!(42);
-        let value = json_to_value(&json);
-        assert!(matches!(value, Value::Int64(42)));
-    }
-
-    #[test]
-    fn test_json_float() {
-        let json = serde_json::json!(1.5);
-        let value = json_to_value(&json);
-        if let Value::Float64(f) = value {
-            assert!((f - 1.5).abs() < 0.001);
-        } else {
-            panic!("Expected Float64");
-        }
-    }
-
-    #[test]
-    fn test_json_string() {
-        let json = serde_json::json!("hello");
-        let value = json_to_value(&json);
-        assert!(matches!(value, Value::String(s) if s == "hello"));
-    }
-
-    #[test]
-    fn test_json_array() {
-        let json = serde_json::json!([1, 2, 3]);
-        let value = json_to_value(&json);
-        if let Value::String(s) = value {
-            assert_eq!(s, "[1,2,3]");
-        } else {
-            panic!("Expected String");
-        }
-    }
-
-    #[test]
-    fn test_json_object() {
-        let json = serde_json::json!({"key": "value"});
-        let value = json_to_value(&json);
-        if let Value::String(s) = value {
-            assert!(s.contains("key"));
-            assert!(s.contains("value"));
-        } else {
-            panic!("Expected String");
-        }
-    }
-}
-
-mod connection_tests {
-    use super::*;
-
-    #[test]
-    fn test_connection_debug() {
-        let conn = ClickHouseConnection::new(clickhouse::Client::default(), "test_db".to_string());
-        let debug_str = format!("{:?}", conn);
-        assert!(debug_str.contains("ClickHouseConnection"));
-        assert!(debug_str.contains("test_db"));
-    }
-
-    #[test]
-    fn test_dialect_from_driver() {
-        let driver = ClickHouseDriver::new();
-        let dialect = driver.dialect_info();
-        assert_eq!(dialect.id, "clickhouse");
-    }
-
-    #[test]
-    fn test_connection_database() {
-        let conn =
-            ClickHouseConnection::new(clickhouse::Client::default(), "my_database".to_string());
-        assert_eq!(conn.database(), "my_database");
     }
 }

@@ -67,7 +67,7 @@ postgres-types = { version = "0.2", features = ["derive", "with-chrono-0_4", "wi
 mysql_async = { version = "0.35", features = ["default", "native-tls-tls"] }
 tiberius = { version = "0.12", default-features = false, features = ["rustls", "chrono", "tds73", "winauth"] }
 tokio-util = { version = "0.7", features = ["compat"] }
-clickhouse = { version = "0.14", features = ["native-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "gzip", "stream"] }
 libsql = { version = "0.9.30", default-features = false }
 
 # SSH/Security
