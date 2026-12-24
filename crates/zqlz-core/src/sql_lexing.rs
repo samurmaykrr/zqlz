@@ -16,11 +16,14 @@ pub struct SqlProtectedRange {
 /// How a script is tokenized. MySQL differs from the standard rules in ways that change where
 /// statements end: `#` comments, backslash escapes inside strings, `--` needing trailing
 /// whitespace, no dollar quoting (so `$$` can be a `DELIMITER`), and no `[bracket]` identifiers.
+/// ClickHouse has backslash escapes in strings and quoted names, `# ` and `#!` comments, nested
+/// block comments, and `[arrays]` where others have `[bracket]` identifiers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SqlLexDialect {
     #[default]
     Standard,
     MySql,
+    ClickHouse,
 }
 
 impl SqlLexDialect {
@@ -28,6 +31,8 @@ impl SqlLexDialect {
     pub fn from_profile(profile: &str) -> Self {
         if profile.eq_ignore_ascii_case("mysql") || profile.eq_ignore_ascii_case("mariadb") {
             Self::MySql
+        } else if profile.eq_ignore_ascii_case("clickhouse") {
+            Self::ClickHouse
         } else {
             Self::Standard
         }
@@ -127,10 +132,11 @@ fn protected_ranges(
     let mut ranges = Vec::new();
     let mut index = 0usize;
     let mysql = dialect == SqlLexDialect::MySql;
+    let clickhouse = dialect == SqlLexDialect::ClickHouse;
 
     while index < bytes.len() {
         match bytes[index] {
-            b'\'' | b'"' if mysql => {
+            b'\'' | b'"' | b'`' if clickhouse || (mysql && bytes[index] != b'`') => {
                 let end = skip_mysql_quoted_string(bytes, index + 1, bytes[index]);
                 ranges.push(SqlProtectedRange {
                     start: index,
@@ -143,7 +149,7 @@ fn protected_ranges(
                 });
                 index = end;
             }
-            b'#' if mysql => {
+            b'#' if mysql || (clickhouse && matches!(bytes.get(index + 1), Some(b' ' | b'!'))) => {
                 let end = skip_line_comment(bytes, index + 1);
                 ranges.push(SqlProtectedRange {
                     start: index,
@@ -153,7 +159,8 @@ fn protected_ranges(
                 index = end;
             }
             b'N' | b'n'
-                if bytes.get(index + 1) == Some(&b'\'')
+                if !clickhouse
+                    && bytes.get(index + 1) == Some(&b'\'')
                     && !is_identifier_tail(bytes.get(index.wrapping_sub(1)).copied()) =>
             {
                 let end = skip_single_quoted_sql_string(bytes, index + 2);
@@ -183,7 +190,7 @@ fn protected_ranges(
                 });
                 index = end;
             }
-            b'[' if !mysql => {
+            b'[' if !mysql && !clickhouse => {
                 let end = skip_bracket_quoted_identifier(bytes, index + 1);
                 ranges.push(SqlProtectedRange {
                     start: index,
@@ -206,7 +213,11 @@ fn protected_ranges(
                 index = end;
             }
             b'/' if bytes.get(index + 1) == Some(&b'*') => {
-                let end = skip_block_comment(bytes, index + 2);
+                let end = if clickhouse {
+                    skip_nested_block_comment(bytes, index + 2)
+                } else {
+                    skip_block_comment(bytes, index + 2)
+                };
                 ranges.push(SqlProtectedRange {
                     start: index,
                     end,
@@ -1443,6 +1454,27 @@ fn skip_block_comment(bytes: &[u8], mut index: usize) -> usize {
     index
 }
 
+fn skip_nested_block_comment(bytes: &[u8], mut index: usize) -> usize {
+    let mut depth = 1usize;
+    while index < bytes.len() {
+        match (bytes[index], bytes.get(index + 1)) {
+            (b'*', Some(b'/')) => {
+                depth -= 1;
+                index += 2;
+                if depth == 0 {
+                    return index;
+                }
+            }
+            (b'/', Some(b'*')) => {
+                depth += 1;
+                index += 2;
+            }
+            _ => index += 1,
+        }
+    }
+    index
+}
+
 fn dollar_quote_delimiter_end(bytes: &[u8], start: usize) -> Option<usize> {
     if bytes.get(start) != Some(&b'$') {
         return None;
@@ -2171,6 +2203,26 @@ SELECT 99;"#;
             ["/*!40101 SET NAMES utf8 */", "SELECT 1"]
         );
         assert!(mysql_split("-- only\n/* a */").is_empty());
+    }
+
+    #[test]
+    fn clickhouse_statements_end_where_the_server_ends_them() {
+        let split = |sql: &str| split_sql_statements_for_dialect(sql, SqlLexDialect::ClickHouse);
+        for (sql, count) in [
+            ("SELECT 'a\\'; b'; SELECT 2", 2),
+            ("SELECT `a\\`; b`, \"c\\\"; d\"; SELECT 2", 2),
+            ("SELECT [1, ';', 2]; SELECT 2", 2),
+            ("SELECT arr['it''s']; SELECT ']'", 2),
+            ("SELECT 1 # a; b\n; #! c; d\nSELECT 2", 2),
+            ("SELECT 1 /* a /* b; */ c; */; SELECT 2", 2),
+            ("SELECT $x$a; b$x$; SELECT 1--1; still a comment\n", 2),
+        ] {
+            assert_eq!(split(sql).len(), count, "{sql}: {:?}", split(sql));
+        }
+        assert_eq!(
+            SqlLexDialect::from_profile("ClickHouse"),
+            SqlLexDialect::ClickHouse
+        );
     }
 
     #[test]

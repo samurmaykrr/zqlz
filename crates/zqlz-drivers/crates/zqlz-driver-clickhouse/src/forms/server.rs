@@ -131,9 +131,14 @@ pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>
                     vec![
                         text("name", "Name").value(context.name()).read_only(),
                         text("type", "Type").value(value(2)).read_only(),
-                        text("value", "Value")
-                            .value(value(0))
-                            .help_text(value(1).lines().find(|line| !line.trim().is_empty()).unwrap_or("").trim().to_string()),
+                        text("value", "Value").value(value(0)).help_text(
+                            value(1)
+                                .lines()
+                                .find(|line| !line.trim().is_empty())
+                                .unwrap_or("")
+                                .trim()
+                                .to_string(),
+                        ),
                         checkbox("reset", "Back to Its Default"),
                     ],
                 )],
@@ -146,8 +151,12 @@ pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>
             vec![section(
                 "Command",
                 vec![
-                    select("command", "SYSTEM", &context.system_commands(SYSTEM_COMMANDS).await)
-                        .required(),
+                    select(
+                        "command",
+                        "SYSTEM",
+                        &context.system_commands(SYSTEM_COMMANDS).await,
+                    )
+                    .required(),
                     text("arguments", "Arguments").help_text(
                         "Such as the table of a command that is for one, or the logs to flush",
                     ),
@@ -189,15 +198,20 @@ pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>
             context,
             "Forget a Lost Replica",
             vec![
-                text("replica", "Replica").placeholder("replica_2").required().help_text(
-                    "A replica that is gone for good; an active one cannot be dropped",
-                ),
+                text("replica", "Replica")
+                    .placeholder("replica_2")
+                    .required()
+                    .help_text("A replica that is gone for good; an active one cannot be dropped"),
             ],
         ),
         ("database_replica_drop", Drop) => drop_form(
             context,
             "Forget a Lost Database Replica",
-            vec![text("replica", "Replica").placeholder("shard|replica").required()],
+            vec![
+                text("replica", "Replica")
+                    .placeholder("shard|replica")
+                    .required(),
+            ],
         ),
         ("database_replica_command", Edit) => form(
             context.kind,
@@ -319,7 +333,11 @@ pub(super) fn statements(
     let name = || form.object_name();
     match (kind, mode) {
         ("process", Drop) => {
-            let how = if form.is_checked("sync") { "SYNC" } else { "ASYNC" };
+            let how = if form.is_checked("sync") {
+                "SYNC"
+            } else {
+                "ASYNC"
+            };
             one(format!(
                 "KILL QUERY{cluster} WHERE query_id = {} {how}",
                 quote_string(&name()?)

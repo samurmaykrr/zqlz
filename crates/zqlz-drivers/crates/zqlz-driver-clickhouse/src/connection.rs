@@ -334,8 +334,10 @@ impl Connection for ClickHouseConnection {
     }
 
     fn object_replace_capabilities(&self) -> ObjectReplaceCapabilities {
-        ObjectReplaceCapabilities::new(false)
-            .with(&[ObjectType::View, ObjectType::Function], ReplaceForm::OrReplace)
+        ObjectReplaceCapabilities::new(false).with(
+            &[ObjectType::View, ObjectType::Function],
+            ReplaceForm::OrReplace,
+        )
     }
 
     fn connected_database(&self) -> Option<String> {

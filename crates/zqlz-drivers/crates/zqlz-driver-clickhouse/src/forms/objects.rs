@@ -336,7 +336,8 @@ pub(super) fn statements(
             one(format!(
                 "{}\n(\n    {}\n)\nPRIMARY KEY {}\nSOURCE({}({}))\nLAYOUT({layout}({})){lifetime}{range}{dictionary_settings}{}",
                 create(form.new_relation()?),
-                form.required("columns", "Attributes")?.replace('\n', "\n    "),
+                form.required("columns", "Attributes")?
+                    .replace('\n', "\n    "),
                 form.required("primary_key", "Primary key")?,
                 form.text("source").unwrap_or("CLICKHOUSE"),
                 parameters(form.pairs("source_parameters")),
@@ -367,7 +368,9 @@ pub(super) fn statements(
         )),
         ("dictionary_command", Edit) => one(format!(
             "SYSTEM {} DICTIONARY {}",
-            form.text("command").unwrap_or("Reload").to_ascii_uppercase(),
+            form.text("command")
+                .unwrap_or("Reload")
+                .to_ascii_uppercase(),
             form.relation()?
         )),
         ("dictionary_rename", Edit) => one(format!(
@@ -392,13 +395,21 @@ pub(super) fn statements(
                     } else {
                         ""
                     };
-                    format!("{} = {}{fixed}", quote_identifier(key), setting_value(value))
+                    format!(
+                        "{} = {}{fixed}",
+                        quote_identifier(key),
+                        setting_value(value)
+                    )
                 })
                 .collect();
             if values.is_empty() {
                 return Err(missing("At least one value"));
             }
-            one(format!("{} AS\n    {}", create(name()?), values.join(",\n    ")))
+            one(format!(
+                "{} AS\n    {}",
+                create(name()?),
+                values.join(",\n    ")
+            ))
         }
         ("named_collection", Edit) => {
             let collection = quote_identifier(&form.object_name()?);

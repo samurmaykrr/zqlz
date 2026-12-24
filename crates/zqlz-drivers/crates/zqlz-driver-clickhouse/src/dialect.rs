@@ -65,7 +65,9 @@ fn table_options() -> Vec<TableOptionDef> {
             label: Cow::Borrowed("ORDER BY"),
             option_type: TableOptionType::Text,
             default_value: None,
-            description: Some(Cow::Borrowed("Columns or expressions that MergeTree tables are sorted by")),
+            description: Some(Cow::Borrowed(
+                "Columns or expressions that MergeTree tables are sorted by",
+            )),
             choices: vec![],
         },
         TableOptionDef {

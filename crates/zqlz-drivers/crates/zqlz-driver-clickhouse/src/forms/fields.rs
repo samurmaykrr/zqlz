@@ -227,7 +227,11 @@ impl Submission {
 
     /// The table that the object, such as a column or a part, belongs to.
     pub(super) fn parent_table(&self) -> Result<String> {
-        match self.object.as_ref().and_then(|object| object.signature.as_deref()) {
+        match self
+            .object
+            .as_ref()
+            .and_then(|object| object.signature.as_deref())
+        {
             Some(table) => Ok(self.in_database(table)),
             None => self.table_from("table", "Table"),
         }

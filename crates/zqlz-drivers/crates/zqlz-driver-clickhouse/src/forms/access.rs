@@ -78,7 +78,10 @@ fn authentication(form: &Submission) -> Result<String> {
                 quote_string(kind)
             )
         }
-        "http" => format!("WITH http SERVER {} SCHEME 'Basic'", quote_string(detail()?)),
+        "http" => format!(
+            "WITH http SERVER {} SCHEME 'Basic'",
+            quote_string(detail()?)
+        ),
         "jwt" => "WITH jwt".to_string(),
         method => {
             let secret = form.raw("password");
@@ -128,9 +131,8 @@ async fn alter_definition(context: &Context<'_>, what: &str) -> Result<String> {
 pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>> {
     let mode = context.mode;
     let cluster = || cluster_field(context.cluster);
-    let storage = || {
-        text("storage", "Access Storage").help_text("Where to keep it, when there are several")
-    };
+    let storage =
+        || text("storage", "Access Storage").help_text("Where to keep it, when there are several");
     let to = || {
         text("to", "To")
             .placeholder("analyst, ALL EXCEPT admin")
@@ -139,7 +141,11 @@ pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>
     let or_replace = || checkbox("or_replace", "Replace an Existing One");
     let if_not_exists = || checkbox("if_not_exists", "If Not Exists");
     let database = || text("database", "Database").value(context.database());
-    let table = || text("table", "Table").value(context.table_name()).required();
+    let table = || {
+        text("table", "Table")
+            .value(context.table_name())
+            .required()
+    };
     let spec = match (context.kind, mode) {
         ("user", Create) => form(
             "user",
@@ -479,7 +485,10 @@ pub(super) fn statements(
             }
             statement.push_str(&storage);
             if let Some(database) = form.text("default_database") {
-                statement.push_str(&format!("\nDEFAULT DATABASE {}", quote_identifier(database)));
+                statement.push_str(&format!(
+                    "\nDEFAULT DATABASE {}",
+                    quote_identifier(database)
+                ));
             }
             if let Some(who) = form.text("grantees") {
                 statement.push_str(&format!("\nGRANTEES {}", names(who)));
@@ -501,7 +510,11 @@ pub(super) fn statements(
             let mut statements = Vec::new();
             let authentication = authentication(form)?;
             if !authentication.is_empty() {
-                let add = if form.is_checked("add_authentication") { "ADD " } else { "" };
+                let add = if form.is_checked("add_authentication") {
+                    "ADD "
+                } else {
+                    ""
+                };
                 statements.push(alter(format!("{add}{authentication}")));
             }
             if let Some(until) = form.text("valid_until") {
@@ -565,7 +578,10 @@ pub(super) fn statements(
             } else {
                 format!("\n{}", limits.join(",\n"))
             };
-            one(format!("{}{cluster}{storage}{keyed}{limits}{to}", create()?))
+            one(format!(
+                "{}{cluster}{storage}{keyed}{limits}{to}",
+                create()?
+            ))
         }
         ("row_policy", Create) => one(format!(
             "{}{cluster} ON {}{storage}\nFOR SELECT USING {}\nAS {}{to}",

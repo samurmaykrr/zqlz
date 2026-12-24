@@ -6,10 +6,7 @@ use std::str::CharIndices;
 use zqlz_core::{Result, Value, ZqlzError};
 
 pub(crate) fn quote_identifier(identifier: &str) -> String {
-    format!(
-        "`{}`",
-        identifier.replace('\\', "\\\\").replace('`', "``")
-    )
+    format!("`{}`", identifier.replace('\\', "\\\\").replace('`', "``"))
 }
 
 pub(crate) fn qualified_name(database: &str, name: &str) -> String {
@@ -155,12 +152,18 @@ fn placeholders(sql: &str) -> Vec<usize> {
             '#' if matches!(characters.peek(), Some((_, ' ' | '!'))) => skip_line(&mut characters),
             '/' if next_is(&mut characters, '*') => {
                 characters.next();
-                let mut previous = ' ';
-                for (_, next) in characters.by_ref() {
-                    if previous == '*' && next == '/' {
-                        break;
+                // Comments can be inside of comments.
+                let mut depth = 1;
+                while depth > 0
+                    && let Some((_, character)) = characters.next()
+                {
+                    if character == '*' && next_is(&mut characters, '/') {
+                        characters.next();
+                        depth -= 1;
+                    } else if character == '/' && next_is(&mut characters, '*') {
+                        characters.next();
+                        depth += 1;
                     }
-                    previous = next;
                 }
             }
             '$' => skip_heredoc(sql, index, &mut characters),
@@ -223,7 +226,8 @@ mod tests {
 
     #[test]
     fn placeholders_outside_quotes_and_comments_are_bound() {
-        let sql = "SELECT '?', `a?`, 'it\\'s ?', 'it''s ?' /* ? */, $x$ ? $x$ -- ?\n, ? WHERE b = ?";
+        let sql =
+            "SELECT '?', `a?`, 'it\\'s ?', 'it''s ?' /* ? */, $x$ ? $x$ -- ?\n, ? WHERE b = ?";
         let bound = bind(sql, &[Value::Int64(1), Value::String("o'k".into())]).unwrap();
         assert_eq!(
             bound,

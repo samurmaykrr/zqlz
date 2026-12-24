@@ -20,8 +20,8 @@ use zqlz_core::{
 
 use crate::ClickHouseConnection;
 use crate::sql::qualified_name;
-use fields::{FieldValue, cluster_field, form, missing, section, shown_values, sql, text};
 pub(crate) use fields::Submission;
+use fields::{FieldValue, cluster_field, form, missing, section, shown_values, sql, text};
 pub(crate) use tables::TABLE_ENGINES;
 
 /// What a form is opened for.
@@ -68,9 +68,10 @@ impl Context<'_> {
             .map(|param| Value::String((*param).to_string()))
             .collect();
         let result = self.connection.read_catalog(sql, &params).await?;
-        let row = result.rows.first().ok_or_else(|| {
-            ZqlzError::NotFound(format!("{} is not there any more", self.name()))
-        })?;
+        let row = result
+            .rows
+            .first()
+            .ok_or_else(|| ZqlzError::NotFound(format!("{} is not there any more", self.name())))?;
         Ok(row.values.iter().map(crate::panel::cell_text).collect())
     }
 
@@ -196,11 +197,7 @@ fn definition_statements(form: &Submission) -> Result<Option<Vec<String>>> {
 fn drop_form(context: &Context<'_>, title: &str, options: Vec<ObjectFormField>) -> ObjectFormSpec {
     let mut fields = vec![context.object_field()];
     if !context.table_name().is_empty() {
-        fields.push(
-            text("table", "Of")
-                .value(context.table_name())
-                .read_only(),
-        );
+        fields.push(text("table", "Of").value(context.table_name()).read_only());
     }
     fields.extend(options);
     fields.push(cluster_field(context.cluster));
@@ -279,7 +276,9 @@ pub(crate) fn statements(
     form: &Submission,
 ) -> Result<Vec<String>> {
     if mode == ObjectFormMode::Drop && !form.is_confirmed() {
-        return Err(ZqlzError::Query("Drop confirmation is required".to_string()));
+        return Err(ZqlzError::Query(
+            "Drop confirmation is required".to_string(),
+        ));
     }
     let statements = [
         tables::statements,

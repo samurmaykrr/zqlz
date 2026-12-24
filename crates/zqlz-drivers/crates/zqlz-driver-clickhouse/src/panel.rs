@@ -118,7 +118,9 @@ fn panel_kind(kind: &Kind) -> ObjectsPanelObjectKind {
     );
     let default_action = actions
         .iter()
-        .find(|action| matches!(action.id.as_str(), "open" | "design") && action.only_when.is_none())
+        .find(|action| {
+            matches!(action.id.as_str(), "open" | "design") && action.only_when.is_none()
+        })
         .map(|action| action.id.clone());
     let mut panel_kind = ObjectsPanelObjectKind::new(kind.id, kind.singular, kind.plural)
         .icon_key(kind.icon)
@@ -181,9 +183,7 @@ fn select(kind: &Kind, tables: &SystemTables) -> String {
     let identity = |sql: &str| {
         SINCE_LATER
             .iter()
-            .filter(|(table, column, _)| {
-                kind.table == *table && !tables.has_column(table, column)
-            })
+            .filter(|(table, column, _)| kind.table == *table && !tables.has_column(table, column))
             .fold(or_empty(sql), |sql, (_, column, stand_in)| {
                 sql.replace(column, stand_in)
             })
@@ -312,9 +312,7 @@ impl ClickHouseConnection {
             return Ok(Vec::new());
         }
         let params = match kind.scope {
-            Scope::Database => vec![Value::String(
-                schema.unwrap_or(self.database()).to_string(),
-            )],
+            Scope::Database => vec![Value::String(schema.unwrap_or(self.database()).to_string())],
             Scope::Server => Vec::new(),
         };
         let result = self.read_catalog(&select(kind, &tables), &params).await?;
@@ -328,9 +326,10 @@ impl ClickHouseConnection {
                 let database = optional(1);
                 let mut values = BTreeMap::from([("name".to_string(), name.clone())]);
                 for (index, column) in kind.columns.iter().enumerate() {
-                    let value = row
-                        .get(index + 3)
-                        .map_or_else(|| NOTHING.to_string(), |value| shown_text(value, column.shown));
+                    let value = row.get(index + 3).map_or_else(
+                        || NOTHING.to_string(),
+                        |value| shown_text(value, column.shown),
+                    );
                     values.insert(column.id.to_string(), value);
                 }
                 ObjectsPanelRow {
@@ -364,7 +363,12 @@ mod tests {
         for kind in KINDS {
             let mut seen = HashSet::from(["name"]);
             for column in kind.columns {
-                assert!(seen.insert(column.id), "{} has {} twice", kind.id, column.id);
+                assert!(
+                    seen.insert(column.id),
+                    "{} has {} twice",
+                    kind.id,
+                    column.id
+                );
             }
         }
         for (id, _) in CREATE {

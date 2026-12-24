@@ -9,7 +9,11 @@ use crate::sql::quote_string;
 
 pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>> {
     let mode = context.mode;
-    let table = || text("table", "Table").value(context.table_name()).read_only();
+    let table = || {
+        text("table", "Table")
+            .value(context.table_name())
+            .read_only()
+    };
     let cluster = || cluster_field(context.cluster);
     let simple = |title: &str, mut fields: Vec<zqlz_core::ObjectFormField>| {
         fields.insert(0, table());
@@ -18,24 +22,32 @@ pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>
         if context.kind != "detached_part" {
             fields.push(cluster());
         }
-        Ok(Some(form(context.kind, mode, title, vec![section("Partition or Part", fields)])))
+        Ok(Some(form(
+            context.kind,
+            mode,
+            title,
+            vec![section("Partition or Part", fields)],
+        )))
     };
     match (context.kind, mode) {
         ("partition" | "part", Drop) => Ok(Some(drop_form(
             context,
-            if context.kind == "part" { "Drop Part" } else { "Drop Partition" },
+            if context.kind == "part" {
+                "Drop Part"
+            } else {
+                "Drop Partition"
+            },
             vec![],
         ))),
         ("detached_part", Drop) => Ok(Some(drop_form(context, "Delete Detached Part", vec![]))),
-        ("partition_forget", Drop) => Ok(Some(drop_form(
-            context,
-            "Forget Partition",
-            vec![],
-        ))),
+        ("partition_forget", Drop) => Ok(Some(drop_form(context, "Forget Partition", vec![]))),
         ("partition_detach" | "part_detach", Edit) => simple("Detach", vec![]),
         ("detached_part", Edit) => simple(
             "Attach Part",
-            vec![checkbox("whole_partition", "Attach Every Detached Part of Its Partition")],
+            vec![checkbox(
+                "whole_partition",
+                "Attach Every Detached Part of Its Partition",
+            )],
         ),
         ("partition_optimize", Edit) => simple(
             "Merge Partition",
@@ -67,7 +79,9 @@ pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>
         ("partition_copy", Edit) => simple(
             "Copy to Another Table",
             vec![
-                text("target_table", "Table").placeholder("database.table").required(),
+                text("target_table", "Table")
+                    .placeholder("database.table")
+                    .required(),
                 checkbox("replace", "Replace the Partition There"),
             ],
         ),
@@ -86,7 +100,9 @@ pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>
             vec![section(
                 "Parts",
                 vec![
-                    text("table", "Table").placeholder("database.table").required(),
+                    text("table", "Table")
+                        .placeholder("database.table")
+                        .required(),
                     list("parts", "Parts").placeholder("all_1_1_0").required(),
                     cluster(),
                 ],
@@ -125,9 +141,7 @@ pub(super) fn statements(
         format!("PART {name}")
     };
     let table = form.parent_table()?;
-    let alter = |action: String| {
-        Ok(Some(vec![format!("ALTER TABLE {table}{cluster} {action}")]))
-    };
+    let alter = |action: String| Ok(Some(vec![format!("ALTER TABLE {table}{cluster} {action}")]));
     match (kind, mode) {
         ("partition" | "part", Drop) => alter(format!("DROP {target}")),
         ("detached_part", Drop) => alter(format!(
@@ -167,7 +181,11 @@ pub(super) fn statements(
         }
         ("partition_copy", Edit) => {
             let destination = form.table_from("target_table", "Table")?;
-            let verb = if form.is_checked("replace") { "REPLACE" } else { "ATTACH" };
+            let verb = if form.is_checked("replace") {
+                "REPLACE"
+            } else {
+                "ATTACH"
+            };
             Ok(Some(vec![format!(
                 "ALTER TABLE {destination}{cluster} {verb} {target} FROM {table}"
             )]))

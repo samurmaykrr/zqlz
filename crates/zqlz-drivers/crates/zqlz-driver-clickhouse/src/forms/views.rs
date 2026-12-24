@@ -17,8 +17,12 @@ const REFRESH_COMMANDS: &[(&str, &str)] = &[
 
 fn security_fields() -> Vec<zqlz_core::ObjectFormField> {
     vec![
-        select("sql_security", "SQL Security", &["", "DEFINER", "INVOKER", "NONE"])
-            .help_text("Whose privileges reading the view uses"),
+        select(
+            "sql_security",
+            "SQL Security",
+            &["", "DEFINER", "INVOKER", "NONE"],
+        )
+        .help_text("Whose privileges reading the view uses"),
         text("definer", "Definer").placeholder("CURRENT_USER"),
     ]
 }
@@ -43,16 +47,20 @@ fn refresh_of(definition: &str) -> String {
     let end = [
         " TO ", " ENGINE", "\nENGINE", " DEFINER", "\n(", " (", " EMPTY", " AS ", "\nAS ", "\n",
     ]
-        .iter()
-        .filter_map(|word| clause.find(word))
-        .min()
-        .unwrap_or(clause.len());
+    .iter()
+    .filter_map(|word| clause.find(word))
+    .min()
+    .unwrap_or(clause.len());
     clause[..end].trim().to_string()
 }
 
 pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>> {
     let mode = context.mode;
-    let database = || text("database", "Database").value(context.database()).required();
+    let database = || {
+        text("database", "Database")
+            .value(context.database())
+            .required()
+    };
     let cluster = || cluster_field(context.cluster);
     let query = || sql("query", "Query").placeholder("SELECT …").required();
     let spec = match (context.kind, mode) {

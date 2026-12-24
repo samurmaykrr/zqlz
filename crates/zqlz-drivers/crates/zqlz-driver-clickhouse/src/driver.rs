@@ -70,19 +70,17 @@ impl TlsMode {
                 Self::Disable
             });
         };
-        Ok(
-            match mode.to_ascii_lowercase().replace('_', "-").as_str() {
-                "disable" | "disabled" => Self::Disable,
-                "require" | "required" => Self::Require,
-                "verify-ca" => Self::VerifyCa,
-                "verify-full" | "verify-identity" => Self::VerifyFull,
-                other => {
-                    return Err(ZqlzError::Configuration(format!(
-                        "Invalid ClickHouse TLS mode: {other}"
-                    )));
-                }
-            },
-        )
+        Ok(match mode.to_ascii_lowercase().replace('_', "-").as_str() {
+            "disable" | "disabled" => Self::Disable,
+            "require" | "required" => Self::Require,
+            "verify-ca" => Self::VerifyCa,
+            "verify-full" | "verify-identity" => Self::VerifyFull,
+            other => {
+                return Err(ZqlzError::Configuration(format!(
+                    "Invalid ClickHouse TLS mode: {other}"
+                )));
+            }
+        })
     }
 
     fn is_on(self) -> bool {
@@ -488,7 +486,11 @@ impl DatabaseDriver for ClickHouseDriver {
                 "ssl" | "secure" => tls = matches!(value.as_ref(), "true" | "1" | "strict"),
                 "ssl_mode" | "sslmode" => {
                     tls = !value.starts_with("disable") && value != "none";
-                    let mode = if value == "strict" { "verify-full" } else { &value };
+                    let mode = if value == "strict" {
+                        "verify-full"
+                    } else {
+                        &value
+                    };
                     config.params.insert("ssl_mode".into(), mode.to_string());
                 }
                 known if FIELD_IDS.contains(&known) => {

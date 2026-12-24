@@ -223,7 +223,10 @@ async fn every_kind_can_be_listed_and_its_forms_open() {
         "CREATE VIEW cheap AS SELECT id FROM events WHERE price < 2",
         "CREATE TABLE totals (kind String, price Decimal(38, 2)) ENGINE = SummingMergeTree ORDER BY kind",
         "CREATE MATERIALIZED VIEW to_totals TO totals AS SELECT kind, sum(price) AS price FROM events GROUP BY kind",
-        &format!("CREATE DICTIONARY kinds (id UInt64, kind String) PRIMARY KEY id SOURCE(CLICKHOUSE(TABLE 'events' DB '{database}' USER 'default' PASSWORD '{}')) LAYOUT(FLAT()) LIFETIME(0)", env("CH_CONTRACT_PASSWORD", "zqlz")),
+        &format!(
+            "CREATE DICTIONARY kinds (id UInt64, kind String) PRIMARY KEY id SOURCE(CLICKHOUSE(TABLE 'events' DB '{database}' USER 'default' PASSWORD '{}')) LAYOUT(FLAT()) LIFETIME(0)",
+            env("CH_CONTRACT_PASSWORD", "zqlz")
+        ),
         "ALTER TABLE events DETACH PARTITION 'c'",
         "CREATE TABLE gone (id UInt64) ENGINE = MergeTree ORDER BY id",
         "DROP TABLE gone",
@@ -278,7 +281,12 @@ async fn every_kind_can_be_listed_and_its_forms_open() {
             failures.push(format!("{} lists {} twice", kind.id, twice[0]));
         }
         for column in &kind.columns {
-            assert!(row.values.contains_key(&column.id), "{} {}", kind.id, column.id);
+            assert!(
+                row.values.contains_key(&column.id),
+                "{} {}",
+                kind.id,
+                column.id
+            );
         }
         for action in &kind.row_actions {
             let Some(form) = &action.object_form else {
@@ -334,9 +342,7 @@ async fn every_kind_can_be_listed_and_its_forms_open() {
     ] {
         server.run(sql).await;
     }
-    server
-        .run(&format!("DROP DATABASE {database} SYNC"))
-        .await;
+    server.run(&format!("DROP DATABASE {database} SYNC")).await;
 }
 
 #[tokio::test]
@@ -368,20 +374,29 @@ async fn details_are_read_from_the_catalog() {
     assert_eq!(column("at").default_value.as_deref(), Some("now()"));
     assert!(column("note").nullable);
     assert!(!column("kind").nullable);
-    assert_eq!((column("price").precision, column("price").scale), (Some(10), Some(2)));
+    assert_eq!(
+        (column("price").precision, column("price").scale),
+        (Some(10), Some(2))
+    );
     assert!(column("total").is_generated_stored);
     assert!(column("label").generation_expression.is_some());
     assert_eq!(events.indexes.len(), 1);
     assert_eq!(events.indexes[0].index_type, "set(100)");
     assert!(
-        events.constraints.iter().any(|constraint| constraint.name == "positive"),
+        events
+            .constraints
+            .iter()
+            .any(|constraint| constraint.name == "positive"),
         "{:?}",
         events.constraints
     );
 
     let views = schema.list_views(database).await.expect("views");
     assert_eq!(views.len(), 1, "a materialized view is listed on its own");
-    let materialized = schema.list_materialized_views(database).await.expect("views");
+    let materialized = schema
+        .list_materialized_views(database)
+        .await
+        .expect("views");
     assert_eq!(materialized.len(), 1);
 
     let object = |object_type, name: &str, table: Option<&str>| DatabaseObject {
@@ -393,10 +408,22 @@ async fn details_are_read_from_the_catalog() {
     for (object, expected) in [
         (object(ObjectType::Table, "events", None), "CREATE TABLE"),
         (object(ObjectType::View, "cheap", None), "CREATE VIEW"),
-        (object(ObjectType::MaterializedView, "copied", None), "CREATE MATERIALIZED VIEW"),
-        (object(ObjectType::Database, &server.database, None), "CREATE DATABASE"),
-        (object(ObjectType::Index, "by_kind", Some("events")), "ADD INDEX `by_kind` kind TYPE set(100) GRANULARITY 2"),
-        (object(ObjectType::Constraint, "positive", Some("events")), "ADD CONSTRAINT `positive` CHECK price >= 0"),
+        (
+            object(ObjectType::MaterializedView, "copied", None),
+            "CREATE MATERIALIZED VIEW",
+        ),
+        (
+            object(ObjectType::Database, &server.database, None),
+            "CREATE DATABASE",
+        ),
+        (
+            object(ObjectType::Index, "by_kind", Some("events")),
+            "ADD INDEX `by_kind` kind TYPE set(100) GRANULARITY 2",
+        ),
+        (
+            object(ObjectType::Constraint, "positive", Some("events")),
+            "ADD CONSTRAINT `positive` CHECK price >= 0",
+        ),
     ] {
         let ddl = schema.generate_ddl(&object).await.expect(expected);
         assert!(ddl.contains(expected), "{ddl}");
@@ -407,7 +434,9 @@ async fn details_are_read_from_the_catalog() {
         .await
         .expect("dependencies");
     assert!(
-        dependencies.iter().any(|dependency| dependency.dependent.name == "copied"),
+        dependencies
+            .iter()
+            .any(|dependency| dependency.dependent.name == "copied"),
         "{dependencies:?}"
     );
     server
@@ -449,7 +478,10 @@ async fn cells_and_rows_change_one_at_a_time() {
         .await
         .expect("update");
     assert_eq!(changed, 1);
-    assert_eq!(server.value("SELECT price FROM events WHERE id = 3").await, "9.25");
+    assert_eq!(
+        server.value("SELECT price FROM events WHERE id = 3").await,
+        "9.25"
+    );
     server
         .run(&format!("DROP DATABASE {} SYNC", server.database))
         .await;
@@ -462,13 +494,18 @@ async fn sessions_keep_settings_and_temporary_tables() {
     };
     server.run("SET max_threads = 3").await;
     assert_eq!(server.value("SELECT getSetting('max_threads')").await, "3");
-    server.run("CREATE TEMPORARY TABLE kept AS SELECT 7 AS n").await;
+    server
+        .run("CREATE TEMPORARY TABLE kept AS SELECT 7 AS n")
+        .await;
     assert_eq!(server.value("SELECT n FROM kept").await, "7");
     server.run("USE system").await;
     assert_eq!(server.value("SELECT currentDatabase()").await, "system");
     let error = server
         .connection
-        .query("SELECT throwIf(number = 3, 'too far') FROM numbers(10)", &[])
+        .query(
+            "SELECT throwIf(number = 3, 'too far') FROM numbers(10)",
+            &[],
+        )
         .await
         .expect_err("it throws");
     assert!(error.to_string().contains("too far"), "{error}");
@@ -493,7 +530,10 @@ async fn table_forms_do_what_they_say() {
             &[
                 ("database", database),
                 ("name", "orders"),
-                ("columns", "id UInt64,\nday Date,\nprice Decimal(10, 2),\nnote String"),
+                (
+                    "columns",
+                    "id UInt64,\nday Date,\nprice Decimal(10, 2),\nnote String",
+                ),
                 ("order_by", "id"),
                 ("partition_by", "toYYYYMM(day)"),
                 ("settings", "index_granularity=1024"),
@@ -516,7 +556,12 @@ async fn table_forms_do_what_they_say() {
             "column",
             Create,
             None,
-            &[("database", database), ("table", "orders"), ("name", "tag"), ("type", "String")],
+            &[
+                ("database", database),
+                ("table", "orders"),
+                ("name", "tag"),
+                ("type", "String"),
+            ],
         )
         .await;
     server
@@ -541,10 +586,20 @@ async fn table_forms_do_what_they_say() {
         "LowCardinality(String)'none'A labelCODEC(ZSTD(3))"
     );
     server
-        .submit("column_materialize", Edit, of_orders("column", "label"), &[])
+        .submit(
+            "column_materialize",
+            Edit,
+            of_orders("column", "label"),
+            &[],
+        )
         .await;
     server
-        .submit("column_clear", Drop, of_orders("column", "label"), &[("partition", "202402")])
+        .submit(
+            "column_clear",
+            Drop,
+            of_orders("column", "label"),
+            &[("partition", "202402")],
+        )
         .await;
     server
         .submit("column", Drop, of_orders("column", "label"), &[])
@@ -566,19 +621,36 @@ async fn table_forms_do_what_they_say() {
         )
         .await;
     server
-        .submit("index_materialize", Edit, of_orders("index", "by_note"), &[])
+        .submit(
+            "index_materialize",
+            Edit,
+            of_orders("index", "by_note"),
+            &[],
+        )
         .await;
     server
-        .submit("index", Edit, of_orders("index", "by_note"), &[("granularity", "4")])
+        .submit(
+            "index",
+            Edit,
+            of_orders("index", "by_note"),
+            &[("granularity", "4")],
+        )
         .await;
     assert_eq!(
         server
-            .value(&format!("SELECT granularity FROM system.data_skipping_indices WHERE database = '{database}'"))
+            .value(&format!(
+                "SELECT granularity FROM system.data_skipping_indices WHERE database = '{database}'"
+            ))
             .await,
         "4"
     );
     server
-        .submit("index_clear", Drop, of_orders("index", "by_note"), &[("partition", "202402")])
+        .submit(
+            "index_clear",
+            Drop,
+            of_orders("index", "by_note"),
+            &[("partition", "202402")],
+        )
         .await;
     server
         .submit("index", Drop, of_orders("index", "by_note"), &[])
@@ -597,10 +669,20 @@ async fn table_forms_do_what_they_say() {
         )
         .await;
     server
-        .submit("projection_materialize", Edit, of_orders("projection", "by_day"), &[])
+        .submit(
+            "projection_materialize",
+            Edit,
+            of_orders("projection", "by_day"),
+            &[],
+        )
         .await;
     server
-        .submit("projection_clear", Drop, of_orders("projection", "by_day"), &[("partition", "202402")])
+        .submit(
+            "projection_clear",
+            Drop,
+            of_orders("projection", "by_day"),
+            &[("partition", "202402")],
+        )
         .await;
     server
         .submit("projection", Drop, of_orders("projection", "by_day"), &[])
@@ -628,17 +710,36 @@ async fn table_forms_do_what_they_say() {
                 "statistics",
                 Create,
                 None,
-                &[("database", database), ("table", "orders"), ("columns", "price")],
+                &[
+                    ("database", database),
+                    ("table", "orders"),
+                    ("columns", "price"),
+                ],
             )
             .await;
         server
-            .submit("statistics", Edit, of_orders("statistics", "price"), &[("types", "uniq")])
+            .submit(
+                "statistics",
+                Edit,
+                of_orders("statistics", "price"),
+                &[("types", "uniq")],
+            )
             .await;
         server
-            .submit("statistics_materialize", Edit, of_orders("statistics", "price"), &[])
+            .submit(
+                "statistics_materialize",
+                Edit,
+                of_orders("statistics", "price"),
+                &[],
+            )
             .await;
         server
-            .submit("statistics_clear", Drop, of_orders("statistics", "price"), &[])
+            .submit(
+                "statistics_clear",
+                Drop,
+                of_orders("statistics", "price"),
+                &[],
+            )
             .await;
         server
             .submit("statistics", Drop, of_orders("statistics", "price"), &[])
@@ -647,11 +748,14 @@ async fn table_forms_do_what_they_say() {
 
     // The table itself.
     server
-        .submit("table", Edit, orders(), &[("comment", "Sold"), ("ttl", "day + INTERVAL 30 YEAR")])
+        .submit(
+            "table",
+            Edit,
+            orders(),
+            &[("comment", "Sold"), ("ttl", "day + INTERVAL 30 YEAR")],
+        )
         .await;
-    server
-        .submit("table", Edit, orders(), &[("ttl", "")])
-        .await;
+    server.submit("table", Edit, orders(), &[("ttl", "")]).await;
     server
         .submit("table_optimize", Edit, orders(), &[("final", "true")])
         .await;
@@ -660,28 +764,66 @@ async fn table_forms_do_what_they_say() {
             "table_mutation",
             Edit,
             orders(),
-            &[("action", "Update rows"), ("assignments", "note = 'z'"), ("condition", "id = 1"), ("wait", "true")],
+            &[
+                ("action", "Update rows"),
+                ("assignments", "note = 'z'"),
+                ("condition", "id = 1"),
+                ("wait", "true"),
+            ],
         )
         .await;
-    assert_eq!(server.value("SELECT note FROM orders WHERE id = 1").await, "z");
+    assert_eq!(
+        server.value("SELECT note FROM orders WHERE id = 1").await,
+        "z"
+    );
     server
-        .submit("table_copy", Edit, orders(), &[("content", "Structure and data (inserted again)")])
+        .submit(
+            "table_copy",
+            Edit,
+            orders(),
+            &[("content", "Structure and data (inserted again)")],
+        )
         .await;
     assert_eq!(server.value("SELECT count() FROM orders_copy").await, "3");
     server
-        .submit("table_exchange", Edit, orders(), &[("other", "orders_copy")])
+        .submit(
+            "table_exchange",
+            Edit,
+            orders(),
+            &[("other", "orders_copy")],
+        )
         .await;
     server
-        .submit("table_command", Edit, orders(), &[("command", "Stop merges")])
+        .submit(
+            "table_command",
+            Edit,
+            orders(),
+            &[("command", "Stop merges")],
+        )
         .await;
     server
-        .submit("table_command", Edit, orders(), &[("command", "Start merges")])
+        .submit(
+            "table_command",
+            Edit,
+            orders(),
+            &[("command", "Start merges")],
+        )
         .await;
     server
-        .submit("table_freeze", Edit, orders(), &[("backup_name", "zqlz_tables")])
+        .submit(
+            "table_freeze",
+            Edit,
+            orders(),
+            &[("backup_name", "zqlz_tables")],
+        )
         .await;
     server
-        .submit("table_freeze", Edit, orders(), &[("action", "Unfreeze"), ("backup_name", "zqlz_tables")])
+        .submit(
+            "table_freeze",
+            Edit,
+            orders(),
+            &[("action", "Unfreeze"), ("backup_name", "zqlz_tables")],
+        )
         .await;
 
     // Partitions and parts.
@@ -691,13 +833,28 @@ async fn table_forms_do_what_they_say() {
         .submit("partition_optimize", Edit, Some(january.clone()), &[])
         .await;
     server
-        .submit("partition_copy", Edit, Some(january.clone()), &[("target_table", "orders_copy")])
+        .submit(
+            "partition_copy",
+            Edit,
+            Some(january.clone()),
+            &[("target_table", "orders_copy")],
+        )
         .await;
     server
-        .submit("partition_clear", Drop, Some(january.clone()), &[("target_name", "note")])
+        .submit(
+            "partition_clear",
+            Drop,
+            Some(january.clone()),
+            &[("target_name", "note")],
+        )
         .await;
     server
-        .submit("partition_freeze", Edit, Some(january.clone()), &[("backup_name", "zqlz_part")])
+        .submit(
+            "partition_freeze",
+            Edit,
+            Some(january.clone()),
+            &[("backup_name", "zqlz_part")],
+        )
         .await;
     server
         .submit("partition_detach", Edit, Some(january.clone()), &[])
@@ -731,11 +888,14 @@ async fn table_forms_do_what_they_say() {
         .await
         .expect("detached parts");
     server
-        .submit("detached_part", Drop, detached.rows[0].object_ref.clone(), &[])
+        .submit(
+            "detached_part",
+            Drop,
+            detached.rows[0].object_ref.clone(),
+            &[],
+        )
         .await;
-    server
-        .submit("partition", Drop, Some(january), &[])
-        .await;
+    server.submit("partition", Drop, Some(january), &[]).await;
     assert_eq!(server.value("SELECT count() FROM orders").await, "0");
 
     // Away, and back again.
@@ -755,18 +915,35 @@ async fn table_forms_do_what_they_say() {
     server
         .run(&format!("DROP DATABASE IF EXISTS {database}_other SYNC"))
         .await;
-    server.run(&format!("CREATE DATABASE {database}_other")).await;
     server
-        .submit("table_move", Edit, orders(), &[("target_database", &format!("{database}_other"))])
+        .run(&format!("CREATE DATABASE {database}_other"))
+        .await;
+    server
+        .submit(
+            "table_move",
+            Edit,
+            orders(),
+            &[("target_database", &format!("{database}_other"))],
+        )
         .await;
     server
         .submit(
             "database",
             Edit,
-            Some(ObjectsPanelObjectRef::new("database", format!("{database}_other"))),
+            Some(ObjectsPanelObjectRef::new(
+                "database",
+                format!("{database}_other"),
+            )),
             &[
                 ("name", &format!("{database}_renamed")),
-                ("comment", if server.version >= (25, 1) { "Elsewhere" } else { "" }),
+                (
+                    "comment",
+                    if server.version >= (25, 1) {
+                        "Elsewhere"
+                    } else {
+                        ""
+                    },
+                ),
             ],
         )
         .await;
@@ -774,15 +951,28 @@ async fn table_forms_do_what_they_say() {
         .submit(
             "database",
             Drop,
-            Some(ObjectsPanelObjectRef::new("database", format!("{database}_renamed"))),
+            Some(ObjectsPanelObjectRef::new(
+                "database",
+                format!("{database}_renamed"),
+            )),
             &[("sync", "true")],
         )
         .await;
     server
-        .submit("database_truncate", Drop, Some(ObjectsPanelObjectRef::new("database", database)), &[])
+        .submit(
+            "database_truncate",
+            Drop,
+            Some(ObjectsPanelObjectRef::new("database", database)),
+            &[],
+        )
         .await;
     server
-        .submit("database", Drop, Some(ObjectsPanelObjectRef::new("database", database)), &[])
+        .submit(
+            "database",
+            Drop,
+            Some(ObjectsPanelObjectRef::new("database", database)),
+            &[],
+        )
         .await;
 }
 
@@ -799,11 +989,16 @@ async fn view_and_object_forms_do_what_they_say() {
             "view",
             Create,
             None,
-            &[("database", database), ("name", "cheap"), ("query", "SELECT id, price FROM events WHERE price < 2")],
+            &[
+                ("database", database),
+                ("name", "cheap"),
+                ("query", "SELECT id, price FROM events WHERE price < 2"),
+            ],
         )
         .await;
     let cheap = || Some(server.object("view", "cheap"));
-    let definition = format!("CREATE OR REPLACE VIEW {database}.cheap AS SELECT id FROM {database}.events");
+    let definition =
+        format!("CREATE OR REPLACE VIEW {database}.cheap AS SELECT id FROM {database}.events");
     server
         .submit("view", Edit, cheap(), &[("definition", &definition)])
         .await;
@@ -823,7 +1018,10 @@ async fn view_and_object_forms_do_what_they_say() {
             &[
                 ("database", database),
                 ("name", "totals"),
-                ("query", "SELECT kind, sum(price) AS total FROM events GROUP BY kind"),
+                (
+                    "query",
+                    "SELECT kind, sum(price) AS total FROM events GROUP BY kind",
+                ),
                 ("engine", "SummingMergeTree"),
                 ("order_by", "kind"),
                 ("populate", "true"),
@@ -839,7 +1037,9 @@ async fn view_and_object_forms_do_what_they_say() {
             &[("query", &format!("SELECT kind, sum(price) AS total FROM {database}.events WHERE price > 1 GROUP BY kind"))],
         )
         .await;
-    server.submit("materialized_view", Drop, totals(), &[]).await;
+    server
+        .submit("materialized_view", Drop, totals(), &[])
+        .await;
     if server.version >= (24, 10) {
         server
             .submit(
@@ -849,7 +1049,10 @@ async fn view_and_object_forms_do_what_they_say() {
                 &[
                     ("database", database),
                     ("name", "nightly"),
-                    ("query", "SELECT kind, count() AS n FROM events GROUP BY kind"),
+                    (
+                        "query",
+                        "SELECT kind, count() AS n FROM events GROUP BY kind",
+                    ),
                     ("engine", "MergeTree"),
                     ("order_by", "kind"),
                     ("refresh", "EVERY 1 DAY"),
@@ -858,10 +1061,20 @@ async fn view_and_object_forms_do_what_they_say() {
             .await;
         let nightly = server.listed("view_refresh", "nightly").await;
         server
-            .submit("view_refresh", Edit, Some(nightly.clone()), &[("command", "Refresh now")])
+            .submit(
+                "view_refresh",
+                Edit,
+                Some(nightly.clone()),
+                &[("command", "Refresh now")],
+            )
             .await;
         server
-            .submit("view_refresh", Edit, Some(nightly), &[("command", "Stop refreshing")])
+            .submit(
+                "view_refresh",
+                Edit,
+                Some(nightly),
+                &[("command", "Stop refreshing")],
+            )
             .await;
     }
 
@@ -874,23 +1087,40 @@ async fn view_and_object_forms_do_what_they_say() {
                 ("database", database),
                 ("name", "kinds"),
                 ("columns", "id UInt64,\nkind String DEFAULT '?'"),
-                ("source_parameters", &format!("TABLE=events\nDB={database}\nUSER=default\nPASSWORD={}", env("CH_CONTRACT_PASSWORD", "zqlz"))),
+                (
+                    "source_parameters",
+                    &format!(
+                        "TABLE=events\nDB={database}\nUSER=default\nPASSWORD={}",
+                        env("CH_CONTRACT_PASSWORD", "zqlz")
+                    ),
+                ),
                 ("layout", "HASHED"),
                 ("comment", "Kinds by ID"),
             ],
         )
         .await;
     assert_eq!(
-        server.value(&format!("SELECT dictGet('{database}.kinds', 'kind', toUInt64(3))")).await,
+        server
+            .value(&format!(
+                "SELECT dictGet('{database}.kinds', 'kind', toUInt64(3))"
+            ))
+            .await,
         "b"
     );
     let kinds = || Some(server.object("dictionary", "kinds"));
-    server.submit("dictionary_command", Edit, kinds(), &[]).await;
+    server
+        .submit("dictionary_command", Edit, kinds(), &[])
+        .await;
     server
         .submit("dictionary_rename", Edit, kinds(), &[("name", "names")])
         .await;
     server
-        .submit("dictionary", Drop, Some(server.object("dictionary", "names")), &[])
+        .submit(
+            "dictionary",
+            Drop,
+            Some(server.object("dictionary", "names")),
+            &[],
+        )
         .await;
 
     server
@@ -898,12 +1128,24 @@ async fn view_and_object_forms_do_what_they_say() {
             "function",
             Create,
             None,
-            &[("name", "zqlz_plus"), ("arguments", "x, y"), ("expression", "x + y")],
+            &[
+                ("name", "zqlz_plus"),
+                ("arguments", "x, y"),
+                ("expression", "x + y"),
+            ],
         )
         .await;
     let plus = || Some(ObjectsPanelObjectRef::new("function", "zqlz_plus"));
     server
-        .submit("function", Edit, plus(), &[("definition", "CREATE OR REPLACE FUNCTION zqlz_plus AS (x, y) -> x + y + 1")])
+        .submit(
+            "function",
+            Edit,
+            plus(),
+            &[(
+                "definition",
+                "CREATE OR REPLACE FUNCTION zqlz_plus AS (x, y) -> x + y + 1",
+            )],
+        )
         .await;
     assert_eq!(server.value("SELECT zqlz_plus(1, 1)").await, "3");
     server.submit("function", Drop, plus(), &[]).await;
@@ -913,66 +1155,133 @@ async fn view_and_object_forms_do_what_they_say() {
             "named_collection",
             Create,
             None,
-            &[("name", "zqlz_objects"), ("values", "host=db\nport=1"), ("fixed", "host")],
+            &[
+                ("name", "zqlz_objects"),
+                ("values", "host=db\nport=1"),
+                ("fixed", "host"),
+            ],
         )
         .await;
-    let collection = || Some(ObjectsPanelObjectRef::new("named_collection", "zqlz_objects"));
+    let collection = || {
+        Some(ObjectsPanelObjectRef::new(
+            "named_collection",
+            "zqlz_objects",
+        ))
+    };
     server
-        .submit("named_collection", Edit, collection(), &[("values", "user=me"), ("deleted", "port")])
+        .submit(
+            "named_collection",
+            Edit,
+            collection(),
+            &[("values", "user=me"), ("deleted", "port")],
+        )
         .await;
-    server.submit("named_collection", Drop, collection(), &[]).await;
+    server
+        .submit("named_collection", Drop, collection(), &[])
+        .await;
 
     if server.version >= (24, 11) {
         server
-            .submit("resource", Create, None, &[("name", "zqlz_reads"), ("operations", "READ ANY DISK")])
+            .submit(
+                "resource",
+                Create,
+                None,
+                &[("name", "zqlz_reads"), ("operations", "READ ANY DISK")],
+            )
             .await;
         server
             .submit("workload", Create, None, &[("name", "zqlz_all")])
             .await;
         server
-            .submit("workload", Create, None, &[("name", "zqlz_small"), ("parent", "zqlz_all"), ("settings", "weight = 3")])
+            .submit(
+                "workload",
+                Create,
+                None,
+                &[
+                    ("name", "zqlz_small"),
+                    ("parent", "zqlz_all"),
+                    ("settings", "weight = 3"),
+                ],
+            )
             .await;
         server
             .submit(
                 "workload",
                 Edit,
                 Some(ObjectsPanelObjectRef::new("workload", "zqlz_small")),
-                &[("definition", "CREATE OR REPLACE WORKLOAD zqlz_small IN zqlz_all SETTINGS weight = 4")],
+                &[(
+                    "definition",
+                    "CREATE OR REPLACE WORKLOAD zqlz_small IN zqlz_all SETTINGS weight = 4",
+                )],
             )
             .await;
-        for (kind, name) in [("workload", "zqlz_small"), ("workload", "zqlz_all"), ("resource", "zqlz_reads")] {
+        for (kind, name) in [
+            ("workload", "zqlz_small"),
+            ("workload", "zqlz_all"),
+            ("resource", "zqlz_reads"),
+        ] {
             server
-                .submit(kind, Drop, Some(ObjectsPanelObjectRef::new(kind, name)), &[])
+                .submit(
+                    kind,
+                    Drop,
+                    Some(ObjectsPanelObjectRef::new(kind, name)),
+                    &[],
+                )
                 .await;
         }
     }
     if server.version >= (27, 1) {
         server
-            .submit("handler", Create, None, &[("name", "zqlz_one"), ("url", "/zqlz_one"), ("query", "SELECT 1")])
+            .submit(
+                "handler",
+                Create,
+                None,
+                &[
+                    ("name", "zqlz_one"),
+                    ("url", "/zqlz_one"),
+                    ("query", "SELECT 1"),
+                ],
+            )
             .await;
         server
             .submit(
                 "handler",
                 Edit,
                 Some(ObjectsPanelObjectRef::new("handler", "zqlz_one")),
-                &[("definition", "CREATE HANDLER zqlz_one URL '/zqlz_one' AS SELECT 2")],
+                &[(
+                    "definition",
+                    "CREATE HANDLER zqlz_one URL '/zqlz_one' AS SELECT 2",
+                )],
             )
             .await;
         server
-            .submit("handler", Drop, Some(ObjectsPanelObjectRef::new("handler", "zqlz_one")), &[])
+            .submit(
+                "handler",
+                Drop,
+                Some(ObjectsPanelObjectRef::new("handler", "zqlz_one")),
+                &[],
+            )
             .await;
     }
 
     server
-        .submit("setting", Edit, Some(ObjectsPanelObjectRef::new("setting", "max_threads")), &[("value", "2")])
+        .submit(
+            "setting",
+            Edit,
+            Some(ObjectsPanelObjectRef::new("setting", "max_threads")),
+            &[("value", "2")],
+        )
         .await;
     assert_eq!(server.value("SELECT getSetting('max_threads')").await, "2");
     server
-        .submit("system_command", Create, None, &[("command", "DROP MARK CACHE")])
+        .submit(
+            "system_command",
+            Create,
+            None,
+            &[("command", "DROP MARK CACHE")],
+        )
         .await;
-    server
-        .run(&format!("DROP DATABASE {database} SYNC"))
-        .await;
+    server.run(&format!("DROP DATABASE {database} SYNC")).await;
 }
 
 #[tokio::test]
@@ -992,7 +1301,15 @@ async fn access_forms_do_what_they_say() {
     }
     let named = |kind: &str, name: &str| Some(ObjectsPanelObjectRef::new(kind, name));
     server
-        .submit("role", Create, None, &[("name", "zqlz_reader"), ("settings", "max_threads = 4 MAX 8")])
+        .submit(
+            "role",
+            Create,
+            None,
+            &[
+                ("name", "zqlz_reader"),
+                ("settings", "max_threads = 4 MAX 8"),
+            ],
+        )
         .await;
     server
         .submit(
@@ -1025,26 +1342,62 @@ async fn access_forms_do_what_they_say() {
                 ("host_kind", "ANY"),
                 ("default_roles", "zqlz_reader"),
                 ("default_database", ""),
-                ("settings", if changes_settings { "max_threads = 2" } else { "" }),
+                (
+                    "settings",
+                    if changes_settings {
+                        "max_threads = 2"
+                    } else {
+                        ""
+                    },
+                ),
             ],
         )
         .await;
     server
-        .submit("role", Edit, named("role", "zqlz_reader"), &[("definition", "ALTER ROLE zqlz_reader SETTINGS max_threads = 5")])
+        .submit(
+            "role",
+            Edit,
+            named("role", "zqlz_reader"),
+            &[(
+                "definition",
+                "ALTER ROLE zqlz_reader SETTINGS max_threads = 5",
+            )],
+        )
         .await;
     server
         .submit(
             "grant",
             Create,
             None,
-            &[("privileges", "SELECT(id, price)"), ("on", &format!("{database}.events")), ("to", "zqlz_reader")],
+            &[
+                ("privileges", "SELECT(id, price)"),
+                ("on", &format!("{database}.events")),
+                ("to", "zqlz_reader"),
+            ],
         )
         .await;
     server
-        .submit("grant_to", Edit, named("user", "zqlz_anna"), &[("privileges", "SHOW TABLES"), ("on", &format!("{database}.*"))])
+        .submit(
+            "grant_to",
+            Edit,
+            named("user", "zqlz_anna"),
+            &[
+                ("privileges", "SHOW TABLES"),
+                ("on", &format!("{database}.*")),
+            ],
+        )
         .await;
     server
-        .submit("role_grant", Create, None, &[("roles", "zqlz_reader"), ("to", "zqlz_anna"), ("admin_option", "true")])
+        .submit(
+            "role_grant",
+            Create,
+            None,
+            &[
+                ("roles", "zqlz_reader"),
+                ("to", "zqlz_anna"),
+                ("admin_option", "true"),
+            ],
+        )
         .await;
     let grants = server
         .schema()
@@ -1056,7 +1409,10 @@ async fn access_forms_do_what_they_say() {
         .iter()
         .filter_map(|row| row.object_ref.clone())
         .filter(|grant| {
-            matches!(grant.signature.as_deref(), Some("zqlz_reader" | "zqlz_anna"))
+            matches!(
+                grant.signature.as_deref(),
+                Some("zqlz_reader" | "zqlz_anna")
+            )
         })
         .collect();
     assert_eq!(revoked.len(), 3, "{revoked:?}");
@@ -1073,7 +1429,13 @@ async fn access_forms_do_what_they_say() {
             "row_policy",
             Create,
             None,
-            &[("name", "zqlz_own"), ("database", database), ("table", "events"), ("using", "id = 1"), ("to", "zqlz_anna")],
+            &[
+                ("name", "zqlz_own"),
+                ("database", database),
+                ("table", "events"),
+                ("using", "id = 1"),
+                ("to", "zqlz_anna"),
+            ],
         )
         .await;
     let own = server.listed("row_policy", "zqlz_own").await;
@@ -1091,7 +1453,13 @@ async fn access_forms_do_what_they_say() {
             "row_policy",
             Create,
             None,
-            &[("name", "zqlz_every"), ("database", database), ("table", "*"), ("using", "1"), ("to", "ALL")],
+            &[
+                ("name", "zqlz_every"),
+                ("database", database),
+                ("table", "*"),
+                ("using", "1"),
+                ("to", "ALL"),
+            ],
         )
         .await;
     let every = server.listed("row_policy", "zqlz_every").await;
@@ -1102,11 +1470,23 @@ async fn access_forms_do_what_they_say() {
             "settings_profile",
             Create,
             None,
-            &[("name", "zqlz_profile"), ("settings", "max_threads = 3\nmax_memory_usage = 1 CONST"), ("to", "zqlz_anna")],
+            &[
+                ("name", "zqlz_profile"),
+                ("settings", "max_threads = 3\nmax_memory_usage = 1 CONST"),
+                ("to", "zqlz_anna"),
+            ],
         )
         .await;
     server
-        .submit("settings_profile", Edit, named("settings_profile", "zqlz_profile"), &[("definition", "ALTER SETTINGS PROFILE zqlz_profile SETTINGS max_threads = 1")])
+        .submit(
+            "settings_profile",
+            Edit,
+            named("settings_profile", "zqlz_profile"),
+            &[(
+                "definition",
+                "ALTER SETTINGS PROFILE zqlz_profile SETTINGS max_threads = 1",
+            )],
+        )
         .await;
     server
         .submit(
@@ -1116,13 +1496,24 @@ async fn access_forms_do_what_they_say() {
             &[
                 ("name", "zqlz_quota"),
                 ("keyed_by", "user_name"),
-                ("limits", "1 hour MAX queries = 100, errors = 10\n1 day TRACKING ONLY"),
+                (
+                    "limits",
+                    "1 hour MAX queries = 100, errors = 10\n1 day TRACKING ONLY",
+                ),
                 ("to", "zqlz_anna"),
             ],
         )
         .await;
     server
-        .submit("quota", Edit, named("quota", "zqlz_quota"), &[("definition", "ALTER QUOTA zqlz_quota FOR INTERVAL 1 hour MAX queries = 5")])
+        .submit(
+            "quota",
+            Edit,
+            named("quota", "zqlz_quota"),
+            &[(
+                "definition",
+                "ALTER QUOTA zqlz_quota FOR INTERVAL 1 hour MAX queries = 5",
+            )],
+        )
         .await;
     let role_grants = server
         .schema()
@@ -1144,9 +1535,7 @@ async fn access_forms_do_what_they_say() {
     ] {
         server.submit(kind, Drop, named(kind, name), &[]).await;
     }
-    server
-        .run(&format!("DROP DATABASE {database} SYNC"))
-        .await;
+    server.run(&format!("DROP DATABASE {database} SYNC")).await;
 }
 
 #[tokio::test]
@@ -1157,7 +1546,10 @@ async fn a_running_query_can_be_stopped() {
     let connection = server.connection.clone();
     let query = tokio::spawn(async move {
         connection
-            .query("SELECT count() FROM numbers(10000000000000) WHERE sipHash64(number) = 1", &[])
+            .query(
+                "SELECT count() FROM numbers(10000000000000) WHERE sipHash64(number) = 1",
+                &[],
+            )
             .await
     });
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -1167,7 +1559,12 @@ async fn a_running_query_can_be_stopped() {
         .list_objects_panel_data_for_kind(None, "process")
         .await
         .expect("the catalog is read while the query runs");
-    assert!(processes.rows.iter().any(|row| row.values["query"].contains("sipHash64")));
+    assert!(
+        processes
+            .rows
+            .iter()
+            .any(|row| row.values["query"].contains("sipHash64"))
+    );
     server
         .connection
         .cancel_handle()
@@ -1206,7 +1603,11 @@ async fn backups_can_be_made_and_restored() {
             "table_backup",
             Edit,
             Some(server.object("table", "events")),
-            &[("destination", "Memory('zqlz')"), ("cluster", ""), ("async", "false")],
+            &[
+                ("destination", "Memory('zqlz')"),
+                ("cluster", ""),
+                ("async", "false"),
+            ],
         )
         .await;
     server
@@ -1224,9 +1625,7 @@ async fn backups_can_be_made_and_restored() {
         )
         .await;
     assert_eq!(server.value("SELECT count() FROM again").await, "5");
-    server
-        .run(&format!("DROP DATABASE {database} SYNC"))
-        .await;
+    server.run(&format!("DROP DATABASE {database} SYNC")).await;
 }
 
 fn quoted(text: &str) -> String {
@@ -1242,16 +1641,36 @@ async fn values_of_every_type_can_be_edited() {
     let columns = [
         ("i8", "Int8", "-128", "127"),
         ("u64", "UInt64", "18446744073709551615", "3"),
-        ("i256", "Int256", "-57896044618658097711785492504343953926634992332820282019728792003956564819968", "1"),
+        (
+            "i256",
+            "Int256",
+            "-57896044618658097711785492504343953926634992332820282019728792003956564819968",
+            "1",
+        ),
         ("f64", "Float64", "0.1", "2.5"),
-        ("dec", "Decimal(38, 10)", "12345678901234567890.0123456789", "1.5"),
+        (
+            "dec",
+            "Decimal(38, 10)",
+            "12345678901234567890.0123456789",
+            "1.5",
+        ),
         ("flag", "Bool", "true", "false"),
         ("day", "Date", "'2024-02-29'", "2024-03-01"),
-        ("at", "DateTime64(6, 'UTC')", "'2024-02-29 12:34:56.123456'", "2024-03-01 00:00:00.5"),
+        (
+            "at",
+            "DateTime64(6, 'UTC')",
+            "'2024-02-29 12:34:56.123456'",
+            "2024-03-01 00:00:00.5",
+        ),
         ("text", "String", "'it''s \\\\ `odd`'", "x'y\\z"),
         ("maybe", "Nullable(String)", "NULL", "now set"),
         ("low", "LowCardinality(Nullable(String))", "'a'", "b"),
-        ("id", "UUID", "'61f0c404-5cb3-11e7-907b-a6006ad3dba0'", "61f0c404-5cb3-11e7-907b-a6006ad3dba1"),
+        (
+            "id",
+            "UUID",
+            "'61f0c404-5cb3-11e7-907b-a6006ad3dba0'",
+            "61f0c404-5cb3-11e7-907b-a6006ad3dba1",
+        ),
         ("v4", "IPv4", "'10.0.0.1'", "10.0.0.2"),
         ("v6", "IPv6", "'::1'", "::2"),
         ("choice", "Enum8('new' = 1, 'done' = 2)", "'new'", "done"),
@@ -1272,7 +1691,10 @@ async fn values_of_every_type_can_be_edited() {
         ))
         .await;
     server
-        .run(&format!("INSERT INTO every SELECT 1, {}", values.join(", ")))
+        .run(&format!(
+            "INSERT INTO every SELECT 1, {}",
+            values.join(", ")
+        ))
         .await;
     // A copy of the row, which must stay as it is where the server can tell them apart.
     let copies = if server.version >= (25, 8) { 2 } else { 1 };
@@ -1322,7 +1744,10 @@ async fn values_of_every_type_can_be_edited() {
             .await;
         for _ in 0..copies {
             server
-                .run(&format!("INSERT INTO every SELECT 1, {}", values.join(", ")))
+                .run(&format!(
+                    "INSERT INTO every SELECT 1, {}",
+                    values.join(", ")
+                ))
                 .await;
         }
     }
@@ -1360,14 +1785,23 @@ async fn one_of_several_equal_rows_can_be_deleted() {
     let deleted = delete(1, "a").await;
     if server.version >= (25, 8) {
         deleted.expect("one of three");
-        assert_eq!(server.value("SELECT count() FROM copies WHERE k = 1").await, "2");
+        assert_eq!(
+            server.value("SELECT count() FROM copies WHERE k = 1").await,
+            "2"
+        );
     } else {
         let error = deleted.expect_err("cannot choose");
         assert!(error.to_string().contains("exactly the same"), "{error}");
-        assert_eq!(server.value("SELECT count() FROM copies WHERE k = 1").await, "3");
+        assert_eq!(
+            server.value("SELECT count() FROM copies WHERE k = 1").await,
+            "3"
+        );
     }
     delete(2, "b").await.expect("the only one");
-    assert_eq!(server.value("SELECT count() FROM copies WHERE k = 2").await, "0");
+    assert_eq!(
+        server.value("SELECT count() FROM copies WHERE k = 2").await,
+        "0"
+    );
     server
         .run(&format!("DROP DATABASE {} SYNC", server.database))
         .await;
@@ -1387,9 +1821,19 @@ async fn replicated_tables_and_databases_can_be_controlled() {
         .await;
     server.run("INSERT INTO orders VALUES (1), (2)").await;
     let orders = server.listed("replica", "orders").await;
-    for command in ["SYNC REPLICA", "RESTART REPLICA", "STOP FETCHES", "START FETCHES"] {
+    for command in [
+        "SYNC REPLICA",
+        "RESTART REPLICA",
+        "STOP FETCHES",
+        "START FETCHES",
+    ] {
         server
-            .submit("replica_command", Edit, Some(orders.clone()), &[("command", command)])
+            .submit(
+                "replica_command",
+                Edit,
+                Some(orders.clone()),
+                &[("command", command)],
+            )
             .await;
     }
     let forget = server
@@ -1397,7 +1841,9 @@ async fn replicated_tables_and_databases_can_be_controlled() {
         .await;
     assert_eq!(
         forget,
-        [format!("SYSTEM DROP REPLICA 'lost' FROM TABLE `{database}`.`orders`")]
+        [format!(
+            "SYSTEM DROP REPLICA 'lost' FROM TABLE `{database}`.`orders`"
+        )]
     );
 
     let cluster = env("CH_CONTRACT_CLUSTER", "");
@@ -1464,7 +1910,9 @@ async fn tls_checks_the_server_and_can_sign_in() {
     };
     let ca = ("ssl_ca_cert", "{dir}/ca.crt");
     assert_eq!(
-        connect("localhost", &[("ssl_mode", "verify-full"), ca]).await.expect("verified"),
+        connect("localhost", &[("ssl_mode", "verify-full"), ca])
+            .await
+            .expect("verified"),
         "default"
     );
     // The certificate is for `localhost`.

@@ -121,11 +121,7 @@ impl Action {
         self
     }
 
-    const fn only_when(
-        mut self,
-        column: &'static str,
-        values: &'static [&'static str],
-    ) -> Self {
+    const fn only_when(mut self, column: &'static str, values: &'static [&'static str]) -> Self {
         self.only_when = Some((column, values));
         self
     }
@@ -281,11 +277,7 @@ const SETTING_COLUMNS: &[Column] = &[
     DESCRIPTION,
 ];
 
-const REFERENCE_COLUMNS: &[Column] = &[
-    column("syntax", "Syntax", 320.0),
-    INTRODUCED,
-    DESCRIPTION,
-];
+const REFERENCE_COLUMNS: &[Column] = &[column("syntax", "Syntax", 320.0), INTRODUCED, DESCRIPTION];
 
 pub(super) const KINDS: &[Kind] = &[
     // What the databases hold.
@@ -1780,10 +1772,16 @@ pub(super) const CREATE: &[(&str, Action)] = &[
     ("database", create("database", "New Database")),
     ("table", create("table", "New Table")),
     ("view", create("view", "New View")),
-    ("materialized_view", create("materialized_view", "New Materialized View")),
+    (
+        "materialized_view",
+        create("materialized_view", "New Materialized View"),
+    ),
     ("dictionary", create("dictionary", "New Dictionary")),
     ("function", create("function", "New Function")),
-    ("named_collection", create("named_collection", "New Named Collection")),
+    (
+        "named_collection",
+        create("named_collection", "New Named Collection"),
+    ),
     ("column", create("column", "New Column")),
     ("index", create("index", "New Skipping Index")),
     ("projection", create("projection", "New Projection")),
@@ -1794,8 +1792,14 @@ pub(super) const CREATE: &[(&str, Action)] = &[
     ("grant", create("grant", "Grant Privileges")),
     ("role_grant", create("role_grant", "Grant Role")),
     ("row_policy", create("row_policy", "New Row Policy")),
-    ("masking_policy", create("masking_policy", "New Masking Policy")),
-    ("settings_profile", create("settings_profile", "New Settings Profile")),
+    (
+        "masking_policy",
+        create("masking_policy", "New Masking Policy"),
+    ),
+    (
+        "settings_profile",
+        create("settings_profile", "New Settings Profile"),
+    ),
     ("quota", create("quota", "New Quota")),
     ("mutation", create("mutation", "Update or Delete Rows")),
     ("part", create("part_merge", "Merge Parts")),

@@ -1,7 +1,7 @@
 //! Databases, tables, columns and what tables hold besides rows.
 
-use zqlz_core::{ObjectFormSpec, Result, ZqlzError};
 use zqlz_core::ObjectFormMode::{Create, Drop, Edit};
+use zqlz_core::{ObjectFormSpec, Result, ZqlzError};
 
 use super::fields::*;
 use super::{Context, drop_form};
@@ -91,22 +91,43 @@ const TABLE_COMMANDS: &[(&str, &str)] = &[
     ("Stop moves between disks", "SYSTEM STOP MOVES {table}"),
     ("Start moves between disks", "SYSTEM START MOVES {table}"),
     ("Load the primary key", "SYSTEM LOAD PRIMARY KEY {table}"),
-    ("Unload the primary key", "SYSTEM UNLOAD PRIMARY KEY {table}"),
-    ("Warm up the mark cache", "SYSTEM PREWARM MARK CACHE {table}"),
+    (
+        "Unload the primary key",
+        "SYSTEM UNLOAD PRIMARY KEY {table}",
+    ),
+    (
+        "Warm up the mark cache",
+        "SYSTEM PREWARM MARK CACHE {table}",
+    ),
     (
         "Warm up the primary index cache",
         "SYSTEM PREWARM PRIMARY INDEX CACHE {table}",
     ),
-    ("Wait for its parts to load", "SYSTEM WAIT LOADING PARTS {table}"),
+    (
+        "Wait for its parts to load",
+        "SYSTEM WAIT LOADING PARTS {table}",
+    ),
     ("Sync replica", "SYSTEM SYNC REPLICA {table}"),
     ("Restart replica", "SYSTEM RESTART REPLICA {table}"),
     ("Restore replica", "SYSTEM RESTORE REPLICA {table}"),
     ("Stop fetches", "SYSTEM STOP FETCHES {table}"),
     ("Start fetches", "SYSTEM START FETCHES {table}"),
-    ("Stop replicated sends", "SYSTEM STOP REPLICATED SENDS {table}"),
-    ("Start replicated sends", "SYSTEM START REPLICATED SENDS {table}"),
-    ("Stop replication queues", "SYSTEM STOP REPLICATION QUEUES {table}"),
-    ("Start replication queues", "SYSTEM START REPLICATION QUEUES {table}"),
+    (
+        "Stop replicated sends",
+        "SYSTEM STOP REPLICATED SENDS {table}",
+    ),
+    (
+        "Start replicated sends",
+        "SYSTEM START REPLICATED SENDS {table}",
+    ),
+    (
+        "Stop replication queues",
+        "SYSTEM STOP REPLICATION QUEUES {table}",
+    ),
+    (
+        "Start replication queues",
+        "SYSTEM START REPLICATION QUEUES {table}",
+    ),
     (
         "Stop pulling the replication log",
         "SYSTEM STOP PULLING REPLICATION LOG {table}",
@@ -117,9 +138,18 @@ const TABLE_COMMANDS: &[(&str, &str)] = &[
     ),
     ("Stop cleanup", "SYSTEM STOP CLEANUP {table}"),
     ("Start cleanup", "SYSTEM START CLEANUP {table}"),
-    ("Flush distributed inserts", "SYSTEM FLUSH DISTRIBUTED {table}"),
-    ("Stop distributed sends", "SYSTEM STOP DISTRIBUTED SENDS {table}"),
-    ("Start distributed sends", "SYSTEM START DISTRIBUTED SENDS {table}"),
+    (
+        "Flush distributed inserts",
+        "SYSTEM FLUSH DISTRIBUTED {table}",
+    ),
+    (
+        "Stop distributed sends",
+        "SYSTEM STOP DISTRIBUTED SENDS {table}",
+    ),
+    (
+        "Start distributed sends",
+        "SYSTEM START DISTRIBUTED SENDS {table}",
+    ),
     (
         "Turn into a replicated table",
         "DETACH TABLE {table}; ATTACH TABLE {table} AS REPLICATED",
@@ -160,7 +190,11 @@ fn settings_of(engine: &str) -> Vec<(String, String)> {
 
 pub(super) async fn spec(context: &Context<'_>) -> Result<Option<ObjectFormSpec>> {
     let mode = context.mode;
-    let database = || text("database", "Database").value(context.database()).required();
+    let database = || {
+        text("database", "Database")
+            .value(context.database())
+            .required()
+    };
     let table = || {
         text("table", "Table")
             .value(context.table_name())
@@ -834,7 +868,10 @@ pub(super) fn statements(
     let one = |statement: String| Ok(Some(vec![statement]));
     // `ALTER TABLE t ON CLUSTER c <action>` on the table that a column, index or part is in.
     let alter = |action: String| -> Result<String> {
-        Ok(format!("ALTER TABLE {}{cluster} {action}", form.parent_table()?))
+        Ok(format!(
+            "ALTER TABLE {}{cluster} {action}",
+            form.parent_table()?
+        ))
     };
     let object = || form.object_name().map(|name| quote_identifier(&name));
     let if_not_exists = form.flag("if_not_exists", "IF NOT EXISTS");
@@ -956,7 +993,9 @@ pub(super) fn statements(
                     "CREATE TABLE {target}{cluster} CLONE AS {source}{engine}"
                 ));
             }
-            let mut statements = vec![format!("CREATE TABLE {target}{cluster} AS {source}{engine}")];
+            let mut statements = vec![format!(
+                "CREATE TABLE {target}{cluster} AS {source}{engine}"
+            )];
             if content.ends_with("(inserted again)") {
                 statements.push(format!("INSERT INTO {target} SELECT * FROM {source}"));
             }
@@ -999,13 +1038,13 @@ pub(super) fn statements(
                 quote_string(form.required("path", "Path in Keeper")?)
             )];
             if form.is_checked("attach") {
-                statements.push(format!(
-                    "ALTER TABLE {table} ATTACH PARTITION {partition}"
-                ));
+                statements.push(format!("ALTER TABLE {table} ATTACH PARTITION {partition}"));
             }
             Ok(Some(statements))
         }
-        ("mutation", Create) | ("table_mutation", Edit) => one(mutation(form, &in_partition, wait)?),
+        ("mutation", Create) | ("table_mutation", Edit) => {
+            one(mutation(form, &in_partition, wait)?)
+        }
         ("column", Create) => {
             let comment = form
                 .text("comment")
@@ -1127,9 +1166,15 @@ pub(super) fn statements(
             Ok(Some(statements))
         }
         ("index", Edit) => {
-            let is_changed = ["name", "expression", "type", "type_arguments", "granularity"]
-                .iter()
-                .any(|id| form.is_changed(id));
+            let is_changed = [
+                "name",
+                "expression",
+                "type",
+                "type_arguments",
+                "granularity",
+            ]
+            .iter()
+            .any(|id| form.is_changed(id));
             if !is_changed {
                 return Ok(Some(Vec::new()));
             }

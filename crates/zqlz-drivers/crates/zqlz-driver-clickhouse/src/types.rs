@@ -470,7 +470,11 @@ fn map_text(json: &str, arguments: &str) -> Option<String> {
             .0
             .into_iter()
             .map(|(key, value)| {
-                let key = if bare_key { key } else { sql::quote_string(&key) };
+                let key = if bare_key {
+                    key
+                } else {
+                    sql::quote_string(&key)
+                };
                 entry(key, value)
             })
             .collect()
@@ -607,10 +611,7 @@ mod tests {
             read(r#"[["it's",[1,2]]]"#, map),
             Value::String(r"{'it\'s':[1,2]}".into())
         );
-        assert_eq!(
-            read(r#"{"a":[1]}"#, map),
-            Value::String("{'a':[1]}".into())
-        );
+        assert_eq!(read(r#"{"a":[1]}"#, map), Value::String("{'a':[1]}".into()));
         assert_eq!(
             read(r#"{"7":"x"}"#, "Map(UInt8, String)"),
             Value::String("{7:'x'}".into())
@@ -675,7 +676,10 @@ mod tests {
 
     #[test]
     fn times_longer_than_a_day_stay_text() {
-        assert!(matches!(read("\"12:30:00.5\"", "Time64(3)"), Value::Time(_)));
+        assert!(matches!(
+            read("\"12:30:00.5\"", "Time64(3)"),
+            Value::Time(_)
+        ));
         assert_eq!(
             read("\"999:59:59\"", "Time"),
             Value::String("999:59:59".into())
@@ -684,7 +688,11 @@ mod tests {
 
     #[test]
     fn column_details_come_from_the_type() {
-        let column = column_meta(0, "e".into(), "Nullable(Enum8('a' = 1, 'b\\'c, d' = 2))".into());
+        let column = column_meta(
+            0,
+            "e".into(),
+            "Nullable(Enum8('a' = 1, 'b\\'c, d' = 2))".into(),
+        );
         assert!(column.nullable);
         assert_eq!(column.enum_values, Some(vec!["a".into(), "b'c, d".into()]));
         let column = column_meta(0, "d".into(), "Decimal(18, 4)".into());

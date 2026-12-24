@@ -141,8 +141,10 @@ fn a_dictionary_names_its_source_and_layout() {
     .expect("a statement");
     assert_eq!(
         statements,
-        ["CREATE DICTIONARY `shop`.`customers`\n(\n    id UInt64,\n    name String\n)\nPRIMARY KEY id\n\
-          SOURCE(CLICKHOUSE(TABLE 'customers' PORT 9000))\nLAYOUT(HASHED())\nLIFETIME(MIN 1 MAX 2)"]
+        [
+            "CREATE DICTIONARY `shop`.`customers`\n(\n    id UInt64,\n    name String\n)\nPRIMARY KEY id\n\
+          SOURCE(CLICKHOUSE(TABLE 'customers' PORT 9000))\nLAYOUT(HASHED())\nLIFETIME(MIN 1 MAX 2)"
+        ]
     );
 }
 
@@ -165,8 +167,10 @@ fn a_backup_lists_its_settings() {
     .expect("a statement");
     assert_eq!(
         statements,
-        ["BACKUP DATABASE `shop` EXCEPT TABLES `shop`.`logs`\nTO Disk('backups', '1.zip')\n\
-          SETTINGS base_backup = Disk('backups', '0.zip'), structure_only = true ASYNC"]
+        [
+            "BACKUP DATABASE `shop` EXCEPT TABLES `shop`.`logs`\nTO Disk('backups', '1.zip')\n\
+          SETTINGS base_backup = Disk('backups', '0.zip'), structure_only = true ASYNC"
+        ]
     );
 }
 

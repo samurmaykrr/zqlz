@@ -67,7 +67,10 @@ impl Credentials {
                 password,
             } => vec![
                 (user, value(name)?),
-                (HeaderName::from_static("x-clickhouse-key"), value(password)?),
+                (
+                    HeaderName::from_static("x-clickhouse-key"),
+                    value(password)?,
+                ),
             ],
             Self::AccessToken(token) => vec![(
                 reqwest::header::AUTHORIZATION,
@@ -360,9 +363,10 @@ fn parse_rows(body: &[u8], exception_tag: Option<&str>) -> Result<Response> {
 /// The status is sent before the rows, so an error that comes after them is written into the
 /// body.
 fn broken_off(body: &[u8], exception_tag: Option<&str>) -> ZqlzError {
-    ZqlzError::Query(late_exception(body, exception_tag).unwrap_or_else(|| {
-        "The server's answer broke off before the last row".to_string()
-    }))
+    ZqlzError::Query(
+        late_exception(body, exception_tag)
+            .unwrap_or_else(|| "The server's answer broke off before the last row".to_string()),
+    )
 }
 
 fn late_exception(body: &[u8], exception_tag: Option<&str>) -> Option<String> {
@@ -373,7 +377,7 @@ fn late_exception(body: &[u8], exception_tag: Option<&str>) -> Option<String> {
     {
         return exception_message(tail[start..].lines().nth(2)?).map(ToString::to_string);
     }
-    let last_line = tail.trim_end().rfind("\nCode: ").map_or(0, |start| start);
+    let last_line = tail.trim_end().rfind("\nCode: ").unwrap_or(0);
     exception_message(&tail[last_line..])
         .filter(|message| message.contains("DB::Exception"))
         .map(ToString::to_string)
@@ -534,7 +538,10 @@ mod tests {
         let body = b"[\"a\", \"b\"]\n[\"UInt8\", \"Nullable(String)\"]\n[1, null]\n[2, \"x\"]\n";
         let response = parse_rows(body, None).unwrap();
         assert_eq!(response.columns[1].data_type, "Nullable(String)");
-        assert_eq!(response.rows[1], vec![Value::Int16(2), Value::String("x".into())]);
+        assert_eq!(
+            response.rows[1],
+            vec![Value::Int16(2), Value::String("x".into())]
+        );
         assert!(parse_rows(b"", None).unwrap().columns.is_empty());
     }
 
@@ -542,7 +549,9 @@ mod tests {
     fn an_exception_after_some_rows_is_an_error() {
         let head = "[\"a\"]\n[\"UInt8\"]\n[1]\n";
         let message = "Code: 395. DB::Exception: boom: While executing. (FUNCTION_THROW_IF_VALUE_IS_NON_ZERO)";
-        let tagged = format!("{head}\r\n__exception__\r\nabc\r\n{message} (version 27.1 (official build))\n120 abc\r\n__exception__\r\n");
+        let tagged = format!(
+            "{head}\r\n__exception__\r\nabc\r\n{message} (version 27.1 (official build))\n120 abc\r\n__exception__\r\n"
+        );
         let older = format!("{head}{message} (version 24.8.14.39 (official build))\n");
         for (body, tag) in [(tagged, Some("abc")), (older, None)] {
             let error = parse_rows(body.as_bytes(), tag).unwrap_err().to_string();
@@ -558,7 +567,10 @@ mod tests {
 
     #[test]
     fn error_codes_are_only_read_from_server_errors() {
-        assert_eq!(error_code("Query error: Code: 60. DB::Exception: x"), Some(60));
+        assert_eq!(
+            error_code("Query error: Code: 60. DB::Exception: x"),
+            Some(60)
+        );
         assert_eq!(error_code("Code: abc"), None);
         assert_eq!(error_code("Code: 12"), None);
     }
