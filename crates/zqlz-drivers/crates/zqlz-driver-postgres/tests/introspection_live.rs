@@ -369,6 +369,7 @@ async fn reported_metadata_matches_the_server() {
         "COMMENT ON VIEW metadata_live.room_names IS 'signs only'",
         "CREATE MATERIALIZED VIEW metadata_live.room_count AS SELECT count(*) AS n FROM metadata_live.rooms",
         "COMMENT ON MATERIALIZED VIEW metadata_live.room_count IS 'how many'",
+        "CREATE TYPE metadata_live.span AS RANGE (subtype = int)",
         "CREATE FUNCTION metadata_live.greet(OUT said text, who text, greeting text DEFAULT 'hi, there', times int DEFAULT 2)
             LANGUAGE sql AS $$ SELECT greeting || who $$",
     ] {
@@ -461,6 +462,11 @@ async fn reported_metadata_matches_the_server() {
         .list_functions(Some(SCHEMA))
         .await
         .expect("functions");
+    assert_eq!(
+        functions.len(),
+        1,
+        "the constructors of a range type are part of the type"
+    );
     let defaults: Vec<_> = functions[0]
         .parameters
         .iter()

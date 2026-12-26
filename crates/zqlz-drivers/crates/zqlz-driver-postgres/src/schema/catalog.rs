@@ -207,8 +207,8 @@ pub(crate) const POSTGRES_ROUTINE_DEFINITION: &str = "CASE WHEN p.prokind = 'a' 
             ) ELSE pg_catalog.pg_get_functiondef(p.oid) END";
 
 /// Routines of the `kinds` given (`'f', 'w', 'a'` functions, `'p'` procedures) in schema `$1`,
-/// or in every user schema when `single_schema` is false. Routines an extension owns belong to
-/// the extension and are left out.
+/// or in every user schema when `single_schema` is false. Routines that belong to an
+/// extension or a range type are left out.
 ///
 /// Columns: schema, name, identity arguments, result type, language, definition, owner,
 /// comment, and the arguments as a JSON array of `{name, type, mode, default}`.
@@ -251,7 +251,7 @@ pub(crate) fn postgres_routines_sql(kinds: &str, single_schema: bool) -> String 
                SELECT 1 FROM pg_catalog.pg_depend d
                WHERE d.classid = 'pg_catalog.pg_proc'::regclass
                  AND d.objid = p.oid
-                 AND d.deptype = 'e'
+                 AND d.deptype IN ('e', 'i')
            )
          ORDER BY n.nspname, p.proname, 3"
     )
