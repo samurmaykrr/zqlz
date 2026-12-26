@@ -18,6 +18,12 @@ use zqlz_core::{
 
 use crate::PostgresConnection;
 
+use super::catalog::POSTGRES_ROUTINE_DEFINITION;
+use super::ddl_queries::{
+    ATTRIBUTE_COLLATION, COLUMN_TYPES, IDENTITY_OPTIONS, INDEX_DEFINITION, LIST_SEQUENCES,
+    MATVIEW_COMMENT, TABLE_ROW_SECURITY, TABLE_SETTINGS, VIEW_COMMENT,
+};
+use super::object_forms::DomainFormValues;
 use super::{
     TriggerFiring, postgres_type_kind_from_typtype, resolve_relation_identifiers,
     schema_qualified_name,
@@ -200,21 +206,25 @@ impl SchemaIntrospection for PostgresConnection {
     async fn list_views(&self, schema: Option<&str>) -> Result<Vec<ViewInfo>> {
         let result = if let Some(schema) = schema {
             self.catalog_query(
-                "SELECT table_schema, table_name, view_definition
+                &format!(
+                    "SELECT table_schema, table_name, view_definition, {VIEW_COMMENT}
                  FROM information_schema.views
                  WHERE table_schema = $1
-                 ORDER BY table_name",
+                 ORDER BY table_name"
+                ),
                 &[zqlz_core::Value::String(schema.to_string())],
             )
             .await?
         } else {
             self.catalog_query(
-                "SELECT table_schema, table_name, view_definition
+                &format!(
+                    "SELECT table_schema, table_name, view_definition, {VIEW_COMMENT}
                  FROM information_schema.views
                  WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
                    AND table_schema NOT LIKE 'pg_temp_%'
                    AND table_schema NOT LIKE 'pg_toast_temp_%'
-                 ORDER BY table_schema, table_name",
+                 ORDER BY table_schema, table_name"
+                ),
                 &[],
             )
             .await?
@@ -248,7 +258,7 @@ impl SchemaIntrospection for PostgresConnection {
                     is_materialized: false,
                     definition,
                     owner: None,
-                    comment: None,
+                    comment: row.get(3).and_then(|v| v.as_str()).map(str::to_string),
                 }
             })
             .collect();
@@ -260,21 +270,25 @@ impl SchemaIntrospection for PostgresConnection {
     async fn list_materialized_views(&self, schema: Option<&str>) -> Result<Vec<ViewInfo>> {
         let result = if let Some(schema) = schema {
             self.catalog_query(
-                "SELECT schemaname, matviewname, definition
+                &format!(
+                    "SELECT schemaname, matviewname, definition, {MATVIEW_COMMENT}
                  FROM pg_matviews
                  WHERE schemaname = $1
-                 ORDER BY matviewname",
+                 ORDER BY matviewname"
+                ),
                 &[zqlz_core::Value::String(schema.to_string())],
             )
             .await?
         } else {
             self.catalog_query(
-                "SELECT schemaname, matviewname, definition
+                &format!(
+                    "SELECT schemaname, matviewname, definition, {MATVIEW_COMMENT}
                  FROM pg_matviews
                  WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
                    AND schemaname NOT LIKE 'pg_temp_%'
                    AND schemaname NOT LIKE 'pg_toast_temp_%'
-                 ORDER BY schemaname, matviewname",
+                 ORDER BY schemaname, matviewname"
+                ),
                 &[],
             )
             .await?
@@ -308,7 +322,7 @@ impl SchemaIntrospection for PostgresConnection {
                     is_materialized: true,
                     definition,
                     owner: None,
-                    comment: None,
+                    comment: row.get(3).and_then(|v| v.as_str()).map(str::to_string),
                 }
             })
             .collect();
@@ -528,21 +542,19 @@ impl SchemaIntrospection for PostgresConnection {
     async fn list_sequences(&self, schema: Option<&str>) -> Result<Vec<SequenceInfo>> {
         let result = if let Some(schema) = schema {
             self.catalog_query(
-                "SELECT sequence_schema, sequence_name
-                 FROM information_schema.sequences
-                 WHERE sequence_schema = $1
-                 ORDER BY sequence_name",
+                &format!("{LIST_SEQUENCES} AND n.nspname = $1 ORDER BY c.relname"),
                 &[zqlz_core::Value::String(schema.to_string())],
             )
             .await?
         } else {
             self.catalog_query(
-                "SELECT sequence_schema, sequence_name
-                 FROM information_schema.sequences
-                 WHERE sequence_schema NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-                   AND sequence_schema NOT LIKE 'pg_temp_%'
-                   AND sequence_schema NOT LIKE 'pg_toast_temp_%'
-                 ORDER BY sequence_schema, sequence_name",
+                &format!(
+                    "{LIST_SEQUENCES}
+                   AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                   AND n.nspname NOT LIKE 'pg_temp_%'
+                   AND n.nspname NOT LIKE 'pg_toast_temp_%'
+                 ORDER BY n.nspname, c.relname"
+                ),
                 &[],
             )
             .await?
@@ -552,16 +564,10 @@ impl SchemaIntrospection for PostgresConnection {
             .rows
             .iter()
             .map(|row| {
-                let schema_name = row
-                    .get(0)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("public")
-                    .to_string();
-                let name = row
-                    .get(1)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
+                let text = |index: usize| row.get(index).and_then(|v| v.as_str());
+                let number = |index: usize| row.get(index).and_then(|v| v.as_i64());
+                let schema_name = text(0).unwrap_or("public").to_string();
+                let name = text(1).unwrap_or("").to_string();
 
                 let display_name = if schema.is_some() {
                     name
@@ -572,14 +578,14 @@ impl SchemaIntrospection for PostgresConnection {
                 SequenceInfo {
                     name: display_name,
                     schema: Some(schema_name),
-                    data_type: "bigint".to_string(),
-                    start_value: 1,
-                    min_value: 1,
-                    max_value: i64::MAX,
-                    increment_by: 1,
-                    current_value: None,
-                    owner: None,
-                    comment: None,
+                    data_type: text(2).unwrap_or("bigint").to_string(),
+                    start_value: number(3).unwrap_or(1),
+                    min_value: number(4).unwrap_or(1),
+                    max_value: number(5).unwrap_or(i64::MAX),
+                    increment_by: number(6).unwrap_or(1),
+                    current_value: number(7),
+                    owner: text(8).map(str::to_string),
+                    comment: text(9).map(str::to_string),
                 }
             })
             .collect();
@@ -686,25 +692,14 @@ impl SchemaIntrospection for PostgresConnection {
         let (schema, table_name) = resolve_relation_identifiers(schema, table, "public");
         let result = self
             .catalog_query(
-                "SELECT DISTINCT tn.nspname, t.typname, t.typtype
-                 FROM pg_catalog.pg_attribute a
-                 JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
-                 JOIN pg_catalog.pg_namespace cn ON cn.oid = c.relnamespace
-                 JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
-                 JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace
-                 WHERE cn.nspname = $1 AND c.relname = $2
-                   AND a.attnum > 0 AND NOT a.attisdropped
-                 ORDER BY t.typname",
+                COLUMN_TYPES,
                 &[
-                    zqlz_core::Value::String(schema.clone()),
-                    zqlz_core::Value::String(table_name.clone()),
+                    zqlz_core::Value::String(schema),
+                    zqlz_core::Value::String(table_name),
                 ],
             )
             .await?;
 
-        // The type list is already deduplicated by the catalog, but a column can
-        // repeat a type and the CREATEs must not be emitted twice.
-        let mut emitted: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut ddl = Vec::new();
         for row in &result.rows {
             let Some(type_schema) = row.get(0).and_then(|value| value.as_str()) else {
@@ -713,16 +708,6 @@ impl SchemaIntrospection for PostgresConnection {
             let Some(type_name) = row.get(1).and_then(|value| value.as_str()) else {
                 continue;
             };
-            let type_kind = row.get(2).and_then(|value| value.as_str()).unwrap_or("b");
-            // A composite type's row type is also its pg_class entry, so a table
-            // would otherwise appear as a type of itself.
-            if matches!(type_schema, "pg_catalog" | "information_schema")
-                || !matches!(type_kind, "e" | "d" | "r" | "c")
-                || (type_schema == schema && type_name == table_name)
-                || !emitted.insert(format!("{type_schema}.{type_name}"))
-            {
-                continue;
-            }
 
             let object = DatabaseObject {
                 object_type: ObjectType::Type,
@@ -809,6 +794,8 @@ impl SchemaIntrospection for PostgresConnection {
         table: &str,
     ) -> Result<Vec<String>> {
         let (schema, table_name) = resolve_relation_identifiers(schema, table, "public");
+        let schema_param = zqlz_core::Value::String(schema);
+        let table_param = zqlz_core::Value::String(table_name);
         let result = self
             .catalog_query(
                 "SELECT CASE WHEN pn.nspname NOT IN ('pg_catalog', 'information_schema')
@@ -821,10 +808,7 @@ impl SchemaIntrospection for PostgresConnection {
                  JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
                  WHERE n.nspname = $1 AND c.relname = $2 AND NOT t.tgisinternal
                  ORDER BY t.tgname",
-                &[
-                    zqlz_core::Value::String(schema),
-                    zqlz_core::Value::String(table_name),
-                ],
+                &[schema_param.clone(), table_param.clone()],
             )
             .await?;
 
@@ -840,6 +824,17 @@ impl SchemaIntrospection for PostgresConnection {
                 ddl.push(format!("{};", trigger_ddl.trim_end().trim_end_matches(';')));
             }
         }
+
+        let row_security = self
+            .catalog_query(TABLE_ROW_SECURITY, &[schema_param, table_param])
+            .await?;
+        ddl.extend(
+            row_security
+                .rows
+                .iter()
+                .filter_map(|row| row.get(0).and_then(|value| value.as_str()))
+                .map(str::to_string),
+        );
         Ok(ddl)
     }
 
@@ -931,7 +926,18 @@ impl SchemaIntrospection for PostgresConnection {
                                      || pg_catalog.quote_literal(o.option_value), ', ')
                               FROM pg_catalog.pg_foreign_table ft,
                                    pg_catalog.pg_options_to_table(ft.ftoptions) o
-                              WHERE ft.ftrelid = c.oid)
+                              WHERE ft.ftrelid = c.oid),
+                             c.relpersistence = 'u',
+                             (SELECT string_agg(format('%s=%L', o.option_name, o.option_value), ', ')
+                              FROM pg_catalog.pg_options_to_table(c.reloptions) o),
+                             CASE WHEN NOT c.relispartition THEN (
+                                 SELECT string_agg(format('%I.%I', pn.nspname, pc.relname), ', '
+                                     ORDER BY i.inhseqno)
+                                 FROM pg_catalog.pg_inherits i
+                                 JOIN pg_catalog.pg_class pc ON pc.oid = i.inhparent
+                                 JOIN pg_catalog.pg_namespace pn ON pn.oid = pc.relnamespace
+                                 WHERE i.inhrelid = c.oid
+                             ) END
                          FROM pg_catalog.pg_class c
                          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
                          WHERE c.relname = $2 AND n.nspname = $1
@@ -954,6 +960,9 @@ impl SchemaIntrospection for PostgresConnection {
                 let partition_of = text_at(2).zip(text_at(3));
                 let foreign_server = text_at(4);
                 let foreign_options = text_at(5);
+                let is_unlogged = relation.get(6).and_then(|v| v.as_bool()).unwrap_or(false);
+                let storage_options = text_at(7);
+                let inherits = text_at(8);
 
                 // Columns with precise type information via pg_catalog functions.
                 // format_type() returns the full type string including length/precision
@@ -974,8 +983,13 @@ impl SchemaIntrospection for PostgresConnection {
                              a.attnotnull,
                              pg_catalog.pg_get_expr(d.adbin, d.adrelid),
                              a.attidentity,
-                             {generated_column}
+                             {generated_column},
+                             (SELECT string_agg(format('%I %L', o.option_name, o.option_value), ', ')
+                              FROM pg_catalog.pg_options_to_table(a.attfdwoptions) o),
+                             {ATTRIBUTE_COLLATION},
+                             {IDENTITY_OPTIONS}
                          FROM pg_catalog.pg_attribute a
+                         JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
                          LEFT JOIN pg_catalog.pg_attrdef d
                              ON a.attrelid = d.adrelid AND a.attnum = d.adnum
                          WHERE a.attrelid = (
@@ -983,7 +997,7 @@ impl SchemaIntrospection for PostgresConnection {
                              JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
                              WHERE c.relname = $2 AND n.nspname = $1
                          )
-                         AND a.attnum > 0 AND NOT a.attisdropped
+                         AND a.attnum > 0 AND NOT a.attisdropped AND a.attislocal
                          ORDER BY a.attnum"
                         ),
                         &[schema_param.clone(), name_param.clone()],
@@ -1008,13 +1022,26 @@ impl SchemaIntrospection for PostgresConnection {
 
                         let mut def =
                             format!("    {} {}", self.quote_identifier(col_name), col_type);
+                        if let Some(options) = row.get(6).and_then(|v| v.as_str()) {
+                            def.push_str(&format!(" OPTIONS ({options})"));
+                        }
+                        if let Some(collation) = row.get(7).and_then(|v| v.as_str()) {
+                            def.push_str(&format!(" COLLATE {collation}"));
+                        }
+                        let identity_options = row
+                            .get(8)
+                            .and_then(|v| v.as_str())
+                            .map(|options| format!(" ({options})"))
+                            .unwrap_or_default();
 
                         // Identity and generated columns have their own constraint syntax
                         // that supersedes a plain DEFAULT clause.
                         if identity == "a" {
                             def.push_str(" GENERATED ALWAYS AS IDENTITY");
+                            def.push_str(&identity_options);
                         } else if identity == "d" {
                             def.push_str(" GENERATED BY DEFAULT AS IDENTITY");
+                            def.push_str(&identity_options);
                         } else if generated == "s" || generated == "v" {
                             // 'v' is PostgreSQL 18's VIRTUAL generated column.
                             if let Some(expr) = &col_default {
@@ -1079,6 +1106,8 @@ impl SchemaIntrospection for PostgresConnection {
                 );
                 let keyword = if is_foreign {
                     "CREATE FOREIGN TABLE"
+                } else if is_unlogged {
+                    "CREATE UNLOGGED TABLE"
                 } else {
                     "CREATE TABLE"
                 };
@@ -1098,6 +1127,9 @@ impl SchemaIntrospection for PostgresConnection {
                         format!("{} {} (\n{}\n)", keyword, qualified, parts.join(",\n"))
                     }
                 };
+                if let Some(parents) = &inherits {
+                    ddl.push_str(&format!(" INHERITS ({})", parents));
+                }
                 if let Some(partition_key) = &partition_key {
                     ddl.push_str(&format!(" PARTITION BY {}", partition_key));
                 }
@@ -1107,28 +1139,39 @@ impl SchemaIntrospection for PostgresConnection {
                         ddl.push_str(&format!(" OPTIONS ({})", options));
                     }
                 }
+                if let Some(options) = &storage_options {
+                    ddl.push_str(&format!(" WITH ({})", options));
+                }
                 ddl.push(';');
 
                 // Non-PK indexes are emitted as separate CREATE INDEX statements
                 // following the CREATE TABLE, which is the canonical pg_dump format.
                 // Indexes backing a UNIQUE / EXCLUDE constraint come from the
-                // constraint itself.
+                // constraint itself, and a partition's share of an index on its
+                // parent from the parent.
                 let idx_result = self
                     .catalog_query(
-                        "SELECT pg_catalog.pg_get_indexdef(i.indexrelid, 0, true)
+                        &format!(
+                            "SELECT {INDEX_DEFINITION}
                          FROM pg_catalog.pg_index i
+                         JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
                          JOIN pg_catalog.pg_class t ON t.oid = i.indrelid
                          JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
                          WHERE t.relname = $2 AND n.nspname = $1
                            AND NOT i.indisprimary
+                           AND NOT EXISTS (
+                               SELECT 1 FROM pg_catalog.pg_inherits h
+                               WHERE h.inhrelid = i.indexrelid
+                           )
                            AND NOT EXISTS (
                                SELECT 1 FROM pg_catalog.pg_constraint k
                                WHERE k.conindid = i.indexrelid
                                  AND k.conrelid = i.indrelid
                                  AND k.contype IN ('p', 'u', 'x')
                            )
-                         ORDER BY i.indexrelid",
-                        &[schema_param, name_param],
+                         ORDER BY i.indexrelid"
+                        ),
+                        &[schema_param.clone(), name_param.clone()],
                     )
                     .await?;
 
@@ -1137,6 +1180,16 @@ impl SchemaIntrospection for PostgresConnection {
                         ddl.push('\n');
                         ddl.push_str(idx_ddl);
                         ddl.push(';');
+                    }
+                }
+
+                let settings = self
+                    .catalog_query(TABLE_SETTINGS, &[schema_param, name_param])
+                    .await?;
+                for row in &settings.rows {
+                    if let Some(statement) = row.get(0).and_then(|v| v.as_str()) {
+                        ddl.push('\n');
+                        ddl.push_str(statement);
                     }
                 }
 
@@ -1204,13 +1257,15 @@ impl SchemaIntrospection for PostgresConnection {
                     .filter(|signature| !signature.is_empty())
                 {
                     self.catalog_query(
-                        "SELECT pg_catalog.pg_get_functiondef(p.oid)
+                        &format!(
+                            "SELECT {POSTGRES_ROUTINE_DEFINITION}
                          FROM pg_catalog.pg_proc p
                          JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
                          WHERE p.proname = $2
                            AND n.nspname = $1
                            AND pg_catalog.pg_get_function_identity_arguments(p.oid) = $3
-                         LIMIT 1",
+                         LIMIT 1"
+                        ),
                         &[
                             schema_param.clone(),
                             name_param.clone(),
@@ -1220,11 +1275,13 @@ impl SchemaIntrospection for PostgresConnection {
                     .await?
                 } else {
                     self.catalog_query(
-                        "SELECT pg_catalog.pg_get_functiondef(p.oid)
+                        &format!(
+                            "SELECT {POSTGRES_ROUTINE_DEFINITION}
                          FROM pg_catalog.pg_proc p
                          JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
                          WHERE p.proname = $2 AND n.nspname = $1
-                         LIMIT 1",
+                         LIMIT 1"
+                        ),
                         &[schema_param, name_param],
                     )
                     .await?
@@ -1338,10 +1395,12 @@ impl SchemaIntrospection for PostgresConnection {
             ObjectType::Index => {
                 let result = self
                     .catalog_query(
-                        "SELECT pg_catalog.pg_get_indexdef(c.oid, 0, true)
+                        &format!(
+                            "SELECT {INDEX_DEFINITION}
                          FROM pg_catalog.pg_class c
                          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                         WHERE c.relname = $2 AND n.nspname = $1 AND c.relkind = 'i'",
+                         WHERE c.relname = $2 AND n.nspname = $1 AND c.relkind IN ('i', 'I')"
+                        ),
                         &[schema_param, name_param],
                     )
                     .await?;
@@ -1432,15 +1491,18 @@ impl SchemaIntrospection for PostgresConnection {
                 // Composite types are backed by a pg_class row of relkind = 'c'.
                 let comp_result = self
                     .catalog_query(
-                        "SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod)
-                         FROM pg_catalog.pg_type t
-                         JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
-                         JOIN pg_catalog.pg_class c ON c.oid = t.typrelid
-                         JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
-                         WHERE t.typname = $2 AND n.nspname = $1 AND t.typtype = 'c'
+                        &format!(
+                            "SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod),
+                                {ATTRIBUTE_COLLATION}
+                         FROM pg_catalog.pg_type ct
+                         JOIN pg_catalog.pg_namespace n ON n.oid = ct.typnamespace
+                         JOIN pg_catalog.pg_attribute a ON a.attrelid = ct.typrelid
+                         JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
+                         WHERE ct.typname = $2 AND n.nspname = $1 AND ct.typtype = 'c'
                            AND a.attnum > 0 AND NOT a.attisdropped
-                         ORDER BY a.attnum",
-                        &[schema_param, name_param],
+                         ORDER BY a.attnum"
+                        ),
+                        &[schema_param.clone(), name_param.clone()],
                     )
                     .await?;
 
@@ -1451,7 +1513,17 @@ impl SchemaIntrospection for PostgresConnection {
                         .filter_map(|row| {
                             let fname = row.get(0).and_then(|v| v.as_str())?;
                             let ftype = row.get(1).and_then(|v| v.as_str())?;
-                            Some(format!("    {} {}", self.quote_identifier(fname), ftype))
+                            let collation = row
+                                .get(2)
+                                .and_then(|v| v.as_str())
+                                .map(|collation| format!(" COLLATE {collation}"))
+                                .unwrap_or_default();
+                            Some(format!(
+                                "    {} {}{}",
+                                self.quote_identifier(fname),
+                                ftype,
+                                collation
+                            ))
                         })
                         .collect();
                     return Ok(format!(
@@ -1469,18 +1541,22 @@ impl SchemaIntrospection for PostgresConnection {
                                 t.typnotnull,
                                 pg_catalog.pg_get_expr(t.typdefaultbin, 0),
                                 (
-                                    SELECT pg_catalog.pg_get_constraintdef(c.oid)
+                                    SELECT string_agg(format('CONSTRAINT %I %s', c.conname,
+                                        pg_catalog.pg_get_constraintdef(c.oid)), ' ' ORDER BY c.conname)
                                     FROM pg_catalog.pg_constraint c
                                     WHERE c.contypid = t.oid AND c.contype = 'c'
-                                    ORDER BY c.conname
+                                ),
+                                (
+                                    SELECT format('%I.%I', cn.nspname, co.collname)
+                                    FROM pg_catalog.pg_type bt, pg_catalog.pg_collation co
+                                    JOIN pg_catalog.pg_namespace cn ON cn.oid = co.collnamespace
+                                    WHERE bt.oid = t.typbasetype AND co.oid = t.typcollation
+                                      AND bt.typcollation <> t.typcollation
                                 )
                          FROM pg_catalog.pg_type t
                          JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
                          WHERE t.typname = $2 AND n.nspname = $1 AND t.typtype = 'd'",
-                        &[
-                            zqlz_core::Value::String(schema.clone()),
-                            zqlz_core::Value::String(name.to_string()),
-                        ],
+                        &[schema_param.clone(), name_param.clone()],
                     )
                     .await?;
 
@@ -1496,6 +1572,9 @@ impl SchemaIntrospection for PostgresConnection {
                         self.quote_identifier(name),
                         base_type
                     );
+                    if let Some(collation) = row.get(4).and_then(|v| v.as_str()) {
+                        ddl.push_str(&format!(" COLLATE {}", collation));
+                    }
                     if row.get(1).and_then(|v| v.as_bool()).unwrap_or(false) {
                         ddl.push_str(" NOT NULL");
                     }
@@ -1507,6 +1586,51 @@ impl SchemaIntrospection for PostgresConnection {
                     }
                     ddl.push(';');
                     return Ok(ddl);
+                }
+
+                // Multiranges arrived in PostgreSQL 14.
+                let multirange_option = if self.server_version_num >= 140000 {
+                    ", 'MULTIRANGE_TYPE_NAME = ' || r.rngmultitypid::regtype"
+                } else {
+                    ""
+                };
+                let range_result = self
+                    .catalog_query(
+                        &format!(
+                            "SELECT concat_ws(', ',
+                                'SUBTYPE = ' || pg_catalog.format_type(r.rngsubtype, NULL),
+                                (SELECT format('SUBTYPE_OPCLASS = %I.%I', opn.nspname, opc.opcname)
+                                 FROM pg_catalog.pg_opclass opc
+                                 JOIN pg_catalog.pg_namespace opn ON opn.oid = opc.opcnamespace
+                                 WHERE opc.oid = r.rngsubopc AND NOT opc.opcdefault),
+                                (SELECT format('COLLATION = %I.%I', cn.nspname, co.collname)
+                                 FROM pg_catalog.pg_collation co
+                                 JOIN pg_catalog.pg_namespace cn ON cn.oid = co.collnamespace
+                                 WHERE co.oid = r.rngcollation AND co.oid <> st.typcollation),
+                                'CANONICAL = ' || NULLIF(r.rngcanonical, 0)::regproc,
+                                'SUBTYPE_DIFF = ' || NULLIF(r.rngsubdiff, 0)::regproc
+                                {multirange_option})
+                         FROM pg_catalog.pg_range r
+                         JOIN pg_catalog.pg_type t ON t.oid = r.rngtypid
+                         JOIN pg_catalog.pg_type st ON st.oid = r.rngsubtype
+                         JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+                         WHERE t.typname = $2 AND n.nspname = $1"
+                        ),
+                        &[schema_param, name_param],
+                    )
+                    .await?;
+                if let Some(options) = range_result
+                    .rows
+                    .first()
+                    .and_then(|row| row.get(0))
+                    .and_then(|v| v.as_str())
+                {
+                    return Ok(format!(
+                        "CREATE TYPE {}.{} AS RANGE ({});",
+                        self.quote_identifier(&schema),
+                        self.quote_identifier(name),
+                        options
+                    ));
                 }
 
                 Err(ZqlzError::NotFound(format!(
@@ -1549,7 +1673,7 @@ impl SchemaIntrospection for PostgresConnection {
                          FROM pg_inherits inh
                          JOIN pg_class p ON p.oid = inh.inhparent
                          JOIN pg_namespace pn ON pn.oid = p.relnamespace
-                         WHERE inh.inhrelid = c.oid
+                         WHERE inh.inhrelid = c.oid AND c.relispartition
                          LIMIT 1),
                         '-'
                     ) AS partition_of,
@@ -1623,7 +1747,7 @@ impl SchemaIntrospection for PostgresConnection {
                          FROM pg_inherits inh
                          JOIN pg_class p ON p.oid = inh.inhparent
                          JOIN pg_namespace pn ON pn.oid = p.relnamespace
-                         WHERE inh.inhrelid = c.oid
+                         WHERE inh.inhrelid = c.oid AND c.relispartition
                          LIMIT 1),
                         '-'
                     ) AS partition_of,
@@ -2887,6 +3011,7 @@ impl SchemaIntrospection for PostgresConnection {
                 schema,
                 name,
                 Vec::new(),
+                None,
             ))),
             ("enum", ObjectFormMode::Edit | ObjectFormMode::Drop) => {
                 let labels = if let Some(object_ref) = object_ref {
@@ -2895,27 +3020,26 @@ impl SchemaIntrospection for PostgresConnection {
                 } else {
                     Vec::new()
                 };
+                let comment = self.type_comment(object_ref).await?;
                 Ok(Some(Self::enum_form_spec(
                     request.mode,
                     schema,
                     name,
                     labels,
+                    comment,
                 )))
             }
             ("domain", ObjectFormMode::Create) => Ok(Some(Self::domain_form_spec(
                 request.mode,
                 schema,
                 name,
-                None,
-                false,
-                None,
-                None,
+                DomainFormValues::default(),
             ))),
             ("domain", ObjectFormMode::Edit | ObjectFormMode::Drop) => {
-                let mut base_type = None;
-                let mut not_null = false;
-                let mut default_value = None;
-                let mut check_expression = None;
+                let mut values = DomainFormValues {
+                    comment: self.type_comment(object_ref).await?,
+                    ..Default::default()
+                };
 
                 if let Some(object_ref) = object_ref {
                     let result = self
@@ -2947,19 +3071,19 @@ impl SchemaIntrospection for PostgresConnection {
                         .await?;
 
                     if let Some(row) = result.rows.first() {
-                        base_type = row
+                        values.base_type = row
                             .get(0)
                             .and_then(|value| value.as_str())
                             .map(str::to_string);
-                        not_null = row
+                        values.not_null = row
                             .get(1)
                             .and_then(|value| value.as_bool())
                             .unwrap_or(false);
-                        default_value = row
+                        values.default_value = row
                             .get(2)
                             .and_then(|value| value.as_str())
                             .map(str::to_string);
-                        check_expression = row
+                        values.check_expression = row
                             .get(3)
                             .and_then(|value| value.as_str())
                             .map(str::to_string);
@@ -2970,10 +3094,7 @@ impl SchemaIntrospection for PostgresConnection {
                     request.mode,
                     schema,
                     name,
-                    base_type,
-                    not_null,
-                    default_value,
-                    check_expression,
+                    values,
                 )))
             }
             ("procedure", ObjectFormMode::Create) => {
@@ -3047,13 +3168,10 @@ impl SchemaIntrospection for PostgresConnection {
                         ),
                     })
                     .collect::<Vec<_>>();
-                let comment = Self::object_form_string(&request.values, "comment");
-                if !comment.is_empty() {
-                    statements.push(format!(
-                        "COMMENT ON TYPE {qualified_name} IS {};",
-                        Self::quote_literal(comment)
-                    ));
-                }
+                statements.extend(
+                    self.type_comment_change("TYPE", &qualified_name, request)
+                        .await?,
+                );
                 Ok(statements)
             }
             ("enum", ObjectFormMode::Drop) => Ok(vec![format!("DROP TYPE {qualified_name};")]),
@@ -3145,13 +3263,10 @@ impl SchemaIntrospection for PostgresConnection {
                         ));
                     }
                 }
-                let comment = Self::object_form_string(&request.values, "comment");
-                if !comment.is_empty() {
-                    statements.push(format!(
-                        "COMMENT ON DOMAIN {qualified_name} IS {};",
-                        Self::quote_literal(comment)
-                    ));
-                }
+                statements.extend(
+                    self.type_comment_change("DOMAIN", &qualified_name, request)
+                        .await?,
+                );
                 Ok(statements)
             }
             ("domain", ObjectFormMode::Drop) => Ok(vec![format!("DROP DOMAIN {qualified_name};")]),
