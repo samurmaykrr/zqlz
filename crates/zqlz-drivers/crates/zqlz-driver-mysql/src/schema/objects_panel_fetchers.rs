@@ -295,13 +295,6 @@ impl MySqlConnection {
         })
     }
 
-    /// `(enabled, preserve on completion)` of an existing event; the creation
-    /// defaults `(true, false)` when it is not found.
-    pub(crate) async fn mysql_event_state(&self, schema: &str, name: &str) -> Result<(bool, bool)> {
-        let state = self.mysql_event_form_state(schema, name).await?;
-        Ok((state.enabled, state.preserve))
-    }
-
     pub(crate) async fn mysql_event_objects_panel_data(
         &self,
         schema: Option<&str>,
