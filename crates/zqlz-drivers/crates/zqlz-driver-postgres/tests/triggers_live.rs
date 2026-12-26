@@ -91,8 +91,7 @@ fn assert_triggers(source: &str, triggers: &[TriggerInfo], name_prefix: &str, ta
 
 #[tokio::test]
 async fn postgres_triggers_are_reported_as_defined() {
-    if std::env::var("ZQLZ_TRIGGERS_LIVE").ok().as_deref() != Some("1") {
-        eprintln!("skipping; set ZQLZ_TRIGGERS_LIVE=1");
+    if !zqlz_live_tests::enabled("postgres", "ZQLZ_TRIGGERS_LIVE") {
         return;
     }
     let connection = connect().await;
