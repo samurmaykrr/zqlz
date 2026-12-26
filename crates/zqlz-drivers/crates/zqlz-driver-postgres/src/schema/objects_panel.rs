@@ -320,7 +320,7 @@ impl PostgresConnection {
                          FROM pg_inherits inh
                          JOIN pg_class p ON p.oid = inh.inhparent
                          JOIN pg_namespace pn ON pn.oid = p.relnamespace
-                         WHERE inh.inhrelid = c.oid
+                         WHERE inh.inhrelid = c.oid AND c.relispartition
                          LIMIT 1),
                         '-'
                     ) AS partition_of,
@@ -388,7 +388,7 @@ impl PostgresConnection {
                          FROM pg_inherits inh
                          JOIN pg_class p ON p.oid = inh.inhparent
                          JOIN pg_namespace pn ON pn.oid = p.relnamespace
-                         WHERE inh.inhrelid = c.oid
+                         WHERE inh.inhrelid = c.oid AND c.relispartition
                          LIMIT 1),
                         '-'
                     ) AS partition_of,

@@ -175,7 +175,8 @@ pub trait SchemaIntrospection: Send + Sync {
     }
 
     /// Triggers on a table, as DDL that creates the functions they call and then the
-    /// triggers themselves. A dump replays these after the rows so loading does not fire them.
+    /// triggers themselves, followed by its row-security policies. A dump replays these after the
+    /// rows so loading does not fire or fail them.
     async fn generate_table_trigger_ddl(
         &self,
         _schema: Option<&str>,

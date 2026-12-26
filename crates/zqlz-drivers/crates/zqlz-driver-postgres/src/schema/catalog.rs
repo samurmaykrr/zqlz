@@ -5,6 +5,8 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 use zqlz_core::Result;
 
+use super::TriggerFiring;
+
 /// Shared body for the per-relation and schema-wide column queries.
 ///
 /// `cls.relname` and primary-key membership are appended after the original
@@ -38,7 +40,8 @@ const POSTGRES_COLUMNS_SELECT: &str = "SELECT
                     ),
                     ns.nspname,
                     a.attidentity::text,
-                    a.attgenerated::text
+                    a.attgenerated::text,
+                    pg_catalog.col_description(cls.oid, a.attnum)
                  FROM pg_catalog.pg_attribute a
                  JOIN pg_catalog.pg_class cls ON cls.oid = a.attrelid
                  JOIN pg_catalog.pg_namespace ns ON ns.oid = cls.relnamespace
@@ -185,13 +188,30 @@ pub(crate) fn postgres_foreign_key_row(
     }
 }
 
+/// `CREATE` statement of `pg_proc p` in `pg_namespace n`. `pg_get_functiondef` refuses aggregates,
+/// so theirs is built from `pg_aggregate`.
+pub(crate) const POSTGRES_ROUTINE_DEFINITION: &str = "CASE WHEN p.prokind = 'a' THEN (
+                SELECT format(
+                    'CREATE OR REPLACE AGGREGATE %I.%I(%s) (SFUNC = %s, STYPE = %s%s%s%s)',
+                    n.nspname,
+                    p.proname,
+                    COALESCE(NULLIF(pg_catalog.pg_get_function_identity_arguments(p.oid), ''), '*'),
+                    ag.aggtransfn::regproc,
+                    pg_catalog.format_type(ag.aggtranstype, NULL),
+                    CASE WHEN ag.aggfinalfn <> 0 THEN ', FINALFUNC = ' || ag.aggfinalfn::regproc END,
+                    CASE WHEN ag.aggcombinefn <> 0 THEN ', COMBINEFUNC = ' || ag.aggcombinefn::regproc END,
+                    CASE WHEN ag.agginitval IS NOT NULL THEN ', INITCOND = ' || quote_literal(ag.agginitval) END
+                )
+                FROM pg_catalog.pg_aggregate ag
+                WHERE ag.aggfnoid = p.oid
+            ) ELSE pg_catalog.pg_get_functiondef(p.oid) END";
+
 /// Routines of the `kinds` given (`'f', 'w', 'a'` functions, `'p'` procedures) in schema `$1`,
-/// or in every user schema when `single_schema` is false. Routines an extension owns belong to
-/// the extension and are left out. `pg_get_functiondef` refuses aggregates, so theirs is built
-/// from `pg_aggregate`.
+/// or in every user schema when `single_schema` is false. Routines that belong to an
+/// extension or a range type are left out.
 ///
 /// Columns: schema, name, identity arguments, result type, language, definition, owner,
-/// comment, and the arguments as a JSON array of `{name, type, mode}`.
+/// comment, and the arguments as a JSON array of `{name, type, mode, default}`.
 pub(crate) fn postgres_routines_sql(kinds: &str, single_schema: bool) -> String {
     let schema_filter = if single_schema {
         "n.nspname = $1".to_string()
@@ -205,28 +225,15 @@ pub(crate) fn postgres_routines_sql(kinds: &str, single_schema: bool) -> String 
             pg_catalog.pg_get_function_identity_arguments(p.oid),
             pg_catalog.pg_get_function_result(p.oid),
             l.lanname,
-            CASE WHEN p.prokind = 'a' THEN (
-                SELECT format(
-                    'CREATE OR REPLACE AGGREGATE %I.%I(%s) (SFUNC = %s, STYPE = %s%s%s%s)',
-                    n.nspname,
-                    p.proname,
-                    pg_catalog.pg_get_function_identity_arguments(p.oid),
-                    ag.aggtransfn::regproc,
-                    pg_catalog.format_type(ag.aggtranstype, NULL),
-                    CASE WHEN ag.aggfinalfn <> 0 THEN ', FINALFUNC = ' || ag.aggfinalfn::regproc END,
-                    CASE WHEN ag.aggcombinefn <> 0 THEN ', COMBINEFUNC = ' || ag.aggcombinefn::regproc END,
-                    CASE WHEN ag.agginitval IS NOT NULL THEN ', INITCOND = ' || quote_literal(ag.agginitval) END
-                )
-                FROM pg_catalog.pg_aggregate ag
-                WHERE ag.aggfnoid = p.oid
-            ) ELSE pg_catalog.pg_get_functiondef(p.oid) END,
+            {POSTGRES_ROUTINE_DEFINITION},
             r.rolname,
             pg_catalog.obj_description(p.oid, 'pg_proc'),
             (
                 SELECT json_agg(json_build_object(
                     'name', a.name,
                     'type', pg_catalog.format_type(a.type, NULL),
-                    'mode', COALESCE(a.mode, 'i')
+                    'mode', COALESCE(a.mode, 'i'),
+                    'default', pg_catalog.pg_get_function_arg_default(p.oid, a.position::int)
                 ) ORDER BY a.position)::text
                 FROM unnest(
                     COALESCE(p.proallargtypes, p.proargtypes::oid[]),
@@ -244,7 +251,7 @@ pub(crate) fn postgres_routines_sql(kinds: &str, single_schema: bool) -> String 
                SELECT 1 FROM pg_catalog.pg_depend d
                WHERE d.classid = 'pg_catalog.pg_proc'::regclass
                  AND d.objid = p.oid
-                 AND d.deptype = 'e'
+                 AND d.deptype IN ('e', 'i')
            )
          ORDER BY n.nspname, p.proname, 3"
     )
@@ -292,7 +299,7 @@ pub(crate) fn postgres_routine_row(row: &zqlz_core::Row) -> PostgresRoutineRow {
                     Some("v") => zqlz_core::ParameterMode::Variadic,
                     _ => zqlz_core::ParameterMode::In,
                 },
-                default_value: None,
+                default_value: field("default").map(ToString::to_string),
                 ordinal,
             }
         })
@@ -345,6 +352,10 @@ pub(crate) fn postgres_column_row(row: &zqlz_core::Row) -> zqlz_core::RawColumnR
         },
         enum_values: row.get(9).and_then(|v| v.as_string_array()),
         primary_key_ordinal: row.get(11).and_then(|v| v.as_i64()),
+        comment: row
+            .get(15)
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
         ..Default::default()
     }
 }
@@ -491,7 +502,7 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
         let result = match table {
             Some(table) => {
                 self.query(
-                    "SELECT t.tgname, c.relname, pg_get_triggerdef(t.oid)
+                    "SELECT t.tgname, c.relname, pg_get_triggerdef(t.oid), t.tgtype, t.tgenabled
                      FROM pg_trigger t
                      JOIN pg_class c ON t.tgrelid = c.oid
                      JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -506,7 +517,7 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
             }
             None => {
                 self.query(
-                    "SELECT t.tgname, c.relname, pg_get_triggerdef(t.oid)
+                    "SELECT t.tgname, c.relname, pg_get_triggerdef(t.oid), t.tgtype, t.tgenabled
                      FROM pg_trigger t
                      JOIN pg_class c ON t.tgrelid = c.oid
                      JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -518,28 +529,31 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
             }
         };
 
-        Ok(result
+        result
             .rows
             .iter()
-            .map(|row| zqlz_core::RawTriggerRow {
-                schema: Some(schema.to_string()),
-                name: row
-                    .get(0)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                table_name: row
-                    .get(1)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                timing: None,
-                events: Vec::new(),
-                for_each: None,
-                definition: row.get(2).and_then(|v| v.as_str()).map(ToString::to_string),
-                enabled: true,
+            .map(|row| {
+                let firing = TriggerFiring::from_row(row, 3)?;
+                Ok(zqlz_core::RawTriggerRow {
+                    schema: Some(schema.to_string()),
+                    name: row
+                        .get(0)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    table_name: row
+                        .get(1)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    timing: Some(firing.timing_keyword().to_string()),
+                    events: firing.event_keywords(),
+                    for_each: Some(firing.for_each_keyword().to_string()),
+                    definition: row.get(2).and_then(|v| v.as_str()).map(ToString::to_string),
+                    enabled: firing.enabled,
+                })
             })
-            .collect())
+            .collect()
     }
 
     async fn fetch_columns(
@@ -619,7 +633,8 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
                     array_agg(
                         CASE WHEN (ix.indoption[(k.pos - 1)::int] & 1) = 1 THEN 'D' ELSE 'A' END
                         ORDER BY k.pos
-                    ) FILTER (WHERE k.pos <= ix.indnkeyatts) AS key_direction
+                    ) FILTER (WHERE k.pos <= ix.indnkeyatts) AS key_direction,
+                    pg_catalog.obj_description(ix.indexrelid, 'pg_class') AS comment
                  FROM pg_class t
                  JOIN pg_index ix ON t.oid = ix.indrelid
                  JOIN pg_class i ON i.oid = ix.indexrelid
@@ -664,7 +679,7 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
                         .iter()
                         .map(|direction| direction == "D")
                         .collect(),
-                    comment: None,
+                    comment: row.get(8).and_then(|v| v.as_str()).map(ToString::to_string),
                 })
             })
             .collect())
@@ -745,14 +760,15 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
                 "SELECT
                     con.conname AS constraint_name,
                     pg_get_constraintdef(con.oid) AS definition,
-                    array_agg(att.attname ORDER BY att.attnum) AS columns
+                    array_agg(att.attname ORDER BY att.attnum) AS columns,
+                    con.contype::text
                  FROM pg_constraint con
                  JOIN pg_class rel ON rel.oid = con.conrelid
                  JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
                  LEFT JOIN pg_attribute att
                    ON att.attrelid = rel.oid
                    AND att.attnum = ANY(con.conkey)
-                 WHERE con.contype = 'c'
+                 WHERE con.contype IN ('c', 'x')
                    AND nsp.nspname = $1
                    AND rel.relname = $2
                  GROUP BY con.conname, con.oid
@@ -771,7 +787,11 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
                 let name = row.get(0).and_then(|v| v.as_str())?.to_string();
                 Some(zqlz_core::RawConstraintRow {
                     name,
-                    kind: "CHECK".to_string(),
+                    kind: row
+                        .get(3)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("c")
+                        .to_string(),
                     columns: row
                         .get(2)
                         .and_then(|v| v.as_string_array())

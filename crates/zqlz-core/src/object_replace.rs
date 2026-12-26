@@ -199,7 +199,8 @@ pub enum ObjectApplyError {
 ///
 /// Every save, restore and designer path goes through here so an object is never left dropped:
 /// drop-then-create runs in a transaction when the driver has transactional DDL, and otherwise the
-/// current definition is backed up first and restored if the create fails.
+/// current definition is backed up first and restored if the create fails. The indexes of a
+/// materialized view go with it when it is dropped, so they are created again on the new one.
 pub async fn apply_object_definition(
     connection: &Arc<dyn Connection>,
     object: &DatabaseObject,
@@ -224,16 +225,25 @@ pub async fn apply_object_definition(
     let kind = object_type_label(object.object_type).to_ascii_lowercase();
 
     if connection.object_replace_capabilities().transactional_ddl {
+        let mut statements = vec![drop_statement, create_statement];
+        statements.extend(
+            view_index_definitions(connection, object)
+                .await
+                .map_err(|error| ObjectApplyError::Execute(error.to_string()))?,
+        );
         let transaction = connection
             .begin_transaction()
             .await
             .map_err(|error| ObjectApplyError::Execute(error.to_string()))?;
-        let result = match transaction.execute(&drop_statement, &[]).await {
-            Ok(_) => transaction.execute(&create_statement, &[]).await,
-            Err(error) => Err(error),
-        };
+        let mut result = Ok(());
+        for statement in &statements {
+            if let Err(error) = transaction.execute(statement, &[]).await {
+                result = Err(error);
+                break;
+            }
+        }
         return match result {
-            Ok(_) => transaction
+            Ok(()) => transaction
                 .commit()
                 .await
                 .map_err(|error| ObjectApplyError::Execute(error.to_string())),
@@ -274,6 +284,37 @@ pub async fn apply_object_definition(
             original_definition,
         }),
     }
+}
+
+/// `CREATE INDEX` statements of a materialized view; empty for any other object. A view editor can
+/// hold a materialized view, so both view types are asked.
+async fn view_index_definitions(
+    connection: &Arc<dyn Connection>,
+    object: &DatabaseObject,
+) -> Result<Vec<String>> {
+    if !matches!(
+        object.object_type,
+        ObjectType::View | ObjectType::MaterializedView
+    ) {
+        return Ok(Vec::new());
+    }
+    let Some(introspection) = connection.as_schema_introspection() else {
+        return Ok(Vec::new());
+    };
+    let mut definitions = Vec::new();
+    for index in introspection
+        .get_indexes(object.schema.as_deref(), &object.name)
+        .await?
+    {
+        let index_object = DatabaseObject {
+            object_type: ObjectType::Index,
+            schema: object.schema.clone(),
+            name: index.name,
+            signature: Some(object.name.clone()),
+        };
+        definitions.push(introspection.generate_ddl(&index_object).await?);
+    }
+    Ok(definitions)
 }
 
 /// Run `statements` as one unit when the connection has transactional DDL and every statement can
