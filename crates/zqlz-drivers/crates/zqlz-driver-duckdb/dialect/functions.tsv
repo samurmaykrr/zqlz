@@ -1,0 +1,809 @@
+ABS	numeric	abs(x)	BIGINT	Absolute value
+ACOS	numeric	acos(x)	DOUBLE	Computes the arccosine of x
+ACOSH	numeric	acosh(x)	DOUBLE	Computes the inverse hyperbolic cos of x
+ADD	numeric	add(...)	ANY[]	
+ADD_GRAMMAR_EXTENSION	table	add_grammar_extension(varchar)		
+ADD_PARQUET_KEY	table	PRAGMA add_parquet_key(key_name, key)		
+AGE	datetime	age(timestamp)	INTERVAL	Subtract arguments, resulting in the time difference between the two timestamps
+AGGREGATE	array	aggregate(list, function_name, ...)	ANY	Executes the aggregate function `function_name` on the elements of `list`.
+AGO	other	ago(i)		
+ALIAS	other	alias(expr)	VARCHAR	Returns the name of a given expression
+ANY_VALUE	aggregate	any_value(arg)	ANY	Returns the first non-NULL value from arg. This function is affected by ordering.
+APPLY	array	apply(list, lambda)	ANY[]	Returns a list that is the result of applying the `lambda` function to each element of the input `list`. The return type is defined by the return type of the `lambda` function.
+APPROX_COUNT_DISTINCT	aggregate	approx_count_distinct(any)	BIGINT	Computes the approximate count of distinct elements using HyperLogLog.
+APPROX_QUANTILE	aggregate	approx_quantile(x, pos)	BIGINT[]	Computes the approximate quantile using T-Digest.
+APPROX_TOP_K	aggregate	approx_top_k(val, k)	ANY[]	Finds the k approximately most occurring values in the data set
+ARBITRARY	aggregate	arbitrary(arg)	ANY	Returns the first value (NULL or non-NULL) from arg. This function is affected by ordering.
+ARG_MAX	aggregate	arg_max(arg, val)	ANY	Finds the row with the maximum val. Calculates the non-NULL arg expression at that row.
+ARG_MAX_NULL	aggregate	arg_max_null(arg, val)	ANY	Finds the row with the maximum val. Calculates the arg expression at that row.
+ARG_MAX_NULLS_LAST	aggregate	arg_max_nulls_last(arg, val)	ANY	Finds the rows with N maximum vals, including nulls. Calculates the arg expression at that row.
+ARG_MIN	aggregate	arg_min(arg, val)	ANY	Finds the row with the minimum val. Calculates the non-NULL arg expression at that row.
+ARG_MIN_NULL	aggregate	arg_min_null(arg, val)	ANY	Finds the row with the minimum val. Calculates the arg expression at that row.
+ARG_MIN_NULLS_LAST	aggregate	arg_min_nulls_last(arg, val)	ANY	Finds the rows with N minimum vals, including nulls. Calculates the arg expression at that row.
+ARGMAX	aggregate	argmax(arg, val)	ANY	Finds the row with the maximum val. Calculates the non-NULL arg expression at that row.
+ARGMIN	aggregate	argmin(arg, val)	ANY	Finds the row with the minimum val. Calculates the non-NULL arg expression at that row.
+ARRAY_AGG	aggregate	array_agg(arg)	T[]	Returns a LIST containing all the values of a column.
+ARRAY_AGGR	array	array_aggr(list, function_name, ...)	ANY	Executes the aggregate function `function_name` on the elements of `list`.
+ARRAY_AGGREGATE	array	array_aggregate(list, function_name, ...)	ANY	Executes the aggregate function `function_name` on the elements of `list`.
+ARRAY_APPEND	array	array_append(arr, el)		
+ARRAY_APPLY	array	array_apply(list, lambda)	ANY[]	Returns a list that is the result of applying the `lambda` function to each element of the input `list`. The return type is defined by the return type of the `lambda` function.
+ARRAY_CAT	array	array_cat(...)	ANY[]	Concatenates lists. `NULL` inputs are skipped. See also operator `||`.
+ARRAY_CONCAT	array	array_concat(...)	ANY[]	Concatenates lists. `NULL` inputs are skipped. See also operator `||`.
+ARRAY_CONTAINS	array	array_contains(list, element)	BOOLEAN	Returns true if the list contains the element.
+ARRAY_COSINE_DISTANCE	array	array_cosine_distance(array1, array2)	DOUBLE	Computes the cosine distance between two arrays of the same size. The array elements can not be `NULL`. The arrays can have any size as long as the size is the same for both arguments.
+ARRAY_COSINE_SIMILARITY	array	array_cosine_similarity(array1, array2)	DOUBLE	Computes the cosine similarity between two arrays of the same size. The array elements can not be `NULL`. The arrays can have any size as long as the size is the same for both arguments.
+ARRAY_CROSS_PRODUCT	array	array_cross_product(array1, array2)	DOUBLE[3]	Computes the cross product of two arrays of size 3. The array elements can not be `NULL`.
+ARRAY_DISTANCE	array	array_distance(array1, array2)	DOUBLE	Computes the distance between two arrays of the same size. The array elements can not be `NULL`. The arrays can have any size as long as the size is the same for both arguments.
+ARRAY_DISTINCT	array	array_distinct(list)	T[]	Removes all duplicates and `NULL` values from a list. Does not preserve the original order.
+ARRAY_DOT_PRODUCT	array	array_dot_product(array1, array2)	DOUBLE	Computes the inner product between two arrays of the same size. The array elements can not be `NULL`. The arrays can have any size as long as the size is the same for both arguments.
+ARRAY_EXTRACT	array	array_extract(list, index)	T	Extracts a single character from a `string` using a (1-based) `index`.
+ARRAY_FILTER	array	array_filter(list, lambda)	ANY[]	Constructs a list from those elements of the input `list` for which the `lambda` function returns `true`. DuckDB must be able to cast the `lambda` function's return type to `BOOL`. The return type of `list_filter` is the same as the input list's.
+ARRAY_GRADE_UP	array	array_grade_up(list)	BIGINT[]	Works like list_sort, but the results are the indexes that correspond to the position in the original list instead of the actual values.
+ARRAY_HAS	array	array_has(list, element)	BOOLEAN	Returns true if the list contains the element.
+ARRAY_HAS_ALL	array	array_has_all(list1, list2)	BOOLEAN	Returns true if all elements of list2 are in list1. NULLs are ignored.
+ARRAY_HAS_ANY	array	array_has_any(list1, list2)	BOOLEAN	Returns true if the lists have any element in common. NULLs are ignored.
+ARRAY_INDEXOF	array	array_indexof(list, element)	INTEGER	Returns the index of the `element` if the `list` contains the `element`. If the `element` is not found, it returns `NULL`.
+ARRAY_INNER_PRODUCT	array	array_inner_product(array1, array2)	DOUBLE	Computes the inner product between two arrays of the same size. The array elements can not be `NULL`. The arrays can have any size as long as the size is the same for both arguments.
+ARRAY_INTERSECT	array	array_intersect(list1, list2)	T[]	Returns a list containing the distinct elements that are present in both `list1` and `list2`.
+ARRAY_LENGTH	array	array_length(list)	BIGINT	Returns the length of the `list`.
+ARRAY_NEGATIVE_DOT_PRODUCT	array	array_negative_dot_product(array1, array2)	DOUBLE	Computes the negative inner product between two arrays of the same size. The array elements can not be `NULL`. The arrays can have any size as long as the size is the same for both arguments.
+ARRAY_NEGATIVE_INNER_PRODUCT	array	array_negative_inner_product(array1, array2)	DOUBLE	Computes the negative inner product between two arrays of the same size. The array elements can not be `NULL`. The arrays can have any size as long as the size is the same for both arguments.
+ARRAY_POP_BACK	array	array_pop_back(arr)		
+ARRAY_POP_FRONT	array	array_pop_front(arr)		
+ARRAY_POSITION	array	array_position(list, element)	INTEGER	Returns the index of the `element` if the `list` contains the `element`. If the `element` is not found, it returns `NULL`.
+ARRAY_PREPEND	array	array_prepend(el, arr)		
+ARRAY_PUSH_BACK	array	array_push_back(arr, e)		
+ARRAY_PUSH_FRONT	array	array_push_front(arr, e)		
+ARRAY_REDUCE	array	array_reduce(list, lambda)	ANY	Reduces all elements of the input `list` into a single scalar value by executing the `lambda` function on a running result and the next list element. The `lambda` function has an optional `initial_value` argument.
+ARRAY_RESIZE	array	array_resize(list, size)	ANY[]	Resizes the `list` to contain `size` elements. Initializes new elements with `value` or `NULL` if `value` is not set.
+ARRAY_REVERSE	array	array_reverse(l)		
+ARRAY_REVERSE_SORT	array	array_reverse_sort(list)	ANY[]	Sorts the elements of the list in reverse order.
+ARRAY_SELECT	array	array_select(value_list, index_list)	T[]	Returns a list based on the elements selected by the `index_list`.
+ARRAY_SLICE	string	array_slice(list, begin, end)	ANY	Extracts a sublist or substring using slice conventions. Negative values are accepted.
+ARRAY_SORT	array	array_sort(list)	ANY[]	Sorts the elements of the list.
+ARRAY_TO_JSON	json	array_to_json(...)	JSON	
+ARRAY_TO_STRING	array	array_to_string(arr, sep)		
+ARRAY_TO_STRING_COMMA_DEFAULT	array	array_to_string_comma_default(arr, sep)		
+ARRAY_TRANSFORM	array	array_transform(list, lambda)	ANY[]	Returns a list that is the result of applying the `lambda` function to each element of the input `list`. The return type is defined by the return type of the `lambda` function.
+ARRAY_UNIQUE	array	array_unique(list)	UBIGINT	Counts the unique elements of a `list`.
+ARRAY_VALUE	array	array_value(...)	ARRAY	Creates an `ARRAY` containing the argument values.
+ARRAY_WHERE	array	array_where(value_list, mask_list)	T[]	Returns a list with the `BOOLEAN`s in `mask_list` applied as a mask to the `value_list`.
+ARRAY_ZIP	array	array_zip(...)	STRUCT[]	Zips n `LIST`s to a new `LIST` whose length will be that of the longest list. Its elements are structs of n elements from each list `list_1`, …, `list_n`, missing elements are replaced with `NULL`. If `truncate` is set, all lists are truncated to the smallest list length.
+ASCII	string	ascii(string)	INTEGER	Returns an integer that represents the Unicode code point of the first character of the `string`.
+ASIN	numeric	asin(x)	DOUBLE	Computes the arcsine of x
+ASINH	numeric	asinh(x)	DOUBLE	Computes the inverse hyperbolic sin of x
+ASSERT_TRUE	other	assert_true(condition)		
+ATAN	numeric	atan(x)	DOUBLE	Computes the arctangent of x
+ATAN2	numeric	atan2(y, x)	DOUBLE	Computes the arctangent (y, x)
+ATANH	numeric	atanh(x)	DOUBLE	Computes the inverse hyperbolic tan of x
+AVG	aggregate	avg(x)	DOUBLE	Calculates the average value for all tuples in x.
+BAR	string	bar(x, min, max)	VARCHAR	Draws a band whose width is proportional to (`x - min`) and equal to `width` characters when `x` = `max`. `width` defaults to 80.
+BASE64	string	base64(blob)	VARCHAR	Converts a `blob` to a base64 encoded string.
+BIN	string	bin(string)	VARCHAR	Converts the `string` to binary representation.
+BINOM	numeric	binom(n, k)	HUGEINT	Returns binom(n,k)
+BIT_AND	aggregate	bit_and(arg)	BIGINT	Returns the bitwise AND of all bits in a given expression.
+BIT_COUNT	numeric	bit_count(x)	TINYINT	Returns the number of bits that are set
+BIT_LENGTH	numeric	bit_length(bit)	BIGINT	Returns the bit-length of the `bit` argument.
+BIT_OR	aggregate	bit_or(arg)	BIGINT	Returns the bitwise OR of all bits in a given expression.
+BIT_POSITION	other	bit_position(substring, bitstring)	INTEGER	Returns first starting index of the specified substring within bits, or zero if it is not present. The first (leftmost) bit is indexed 1
+BIT_XOR	aggregate	bit_xor(arg)	BIGINT	Returns the bitwise XOR of all bits in a given expression.
+BITSTRING	string	bitstring(bitstring, length)	BIT	Pads the bitstring until the specified length
+BITSTRING_AGG	aggregate	bitstring_agg(arg)	BIT	Returns a bitstring with bits set for each distinct value.
+BITSTRING_BYTE_COMPARABLE	other	bitstring_byte_comparable(bitstring)	BLOB	Converts a BIT to a binary comparable sort key
+BOOL_AND	aggregate	bool_and(arg)	BOOLEAN	Returns TRUE if every input value is TRUE, otherwise FALSE.
+BOOL_OR	aggregate	bool_or(arg)	BOOLEAN	Returns TRUE if any input value is TRUE, otherwise FALSE.
+CAN_CAST_IMPLICITLY	other	can_cast_implicitly(source_type, target_type)	BOOLEAN	Whether or not we can implicitly cast from the source type to the other type
+CARDINALITY	other	cardinality(map, ...)	UBIGINT	Returns the size of the map (or the number of entries in the map)
+CAST_TO_TYPE	other	cast_to_type(param, type)	ANY	Casts the first argument to the type of the second argument
+CBRT	numeric	cbrt(x)	DOUBLE	Returns the cube root of x
+CEIL	numeric	ceil(x)	DECIMAL	Rounds the number up
+CEILING	numeric	ceiling(x)	DECIMAL	Rounds the number up
+CENTURY	datetime	century(ts)	BIGINT	Extract the century component from a date or timestamp
+CHAR_LENGTH	numeric	char_length(bit)	BIGINT	Returns the bit-length of the `bit` argument.
+CHARACTER_LENGTH	numeric	character_length(bit)	BIGINT	Returns the bit-length of the `bit` argument.
+CHECKPOINT	table	checkpoint()		
+CHR	string	chr(code_point)	VARCHAR	Returns a character which is corresponding the ASCII code value or Unicode code point.
+COL_DESCRIPTION	other	col_description(table_oid, column_number)		
+COLLATIONS	table	PRAGMA collations()		
+COMBINE	other	combine(state1, state2)	ANY	
+COMBINE_AGGR	aggregate	combine_aggr(arg)	ANY	Combines exported aggregate states
+CONCAT	string	concat(value, ...)	ANY	Concatenates multiple strings or lists. `NULL` inputs are skipped. See also operator `||`.
+CONCAT_WS	string	concat_ws(separator, string, ...)	VARCHAR	Concatenates many strings, separated by `separator`. `NULL` inputs are skipped.
+CONSTANT_OR_NULL	other	constant_or_null(arg1, arg2, ...)	ANY	If arg2 is NULL, return NULL. Otherwise, return arg1.
+CONTAINS	array	contains(list, element)	BOOLEAN	Returns `true` if `search_string` is found within `string`.
+COPY_DATABASE	table	PRAGMA copy_database(from_database, to_database)		
+CORR	aggregate	corr(y, x)	DOUBLE	Returns the correlation coefficient for non-NULL pairs in a group.
+COS	numeric	cos(x)	DOUBLE	Computes the cos of x
+COSH	numeric	cosh(x)	DOUBLE	Computes the hyperbolic cos of x
+COT	numeric	cot(x)	DOUBLE	Computes the cotangent of x
+COUNT	aggregate	count()	BIGINT	Returns the number of non-NULL values in arg.
+COUNT_IF	aggregate	count_if(arg)	HUGEINT	Counts the total number of TRUE values for a boolean column
+COUNT_STAR	aggregate	count_star()	BIGINT	
+COUNTIF	aggregate	countif(arg)	HUGEINT	Counts the total number of TRUE values for a boolean column
+COVAR_POP	aggregate	covar_pop(y, x)	DOUBLE	Returns the population covariance of input values.
+COVAR_SAMP	aggregate	covar_samp(y, x)	DOUBLE	Returns the sample covariance for non-NULL pairs in a group.
+CREATE_EXTERNAL_RESOURCE	table	create_external_resource(type, params, resource_name, handle, teardown_on_failure, timeout_seconds, poll_interval_seconds)		
+CREATE_SORT_KEY	other	create_sort_key(key1, ...)	BLOB	Constructs a binary-comparable sort key based on a set of input parameters and sort qualifiers
+CUME_DIST	window	cume_dist()	DOUBLE	The number of partition rows preceding or peer with current row / total partition rows.
+CURRENT_CATALOG	other	current_catalog()		
+CURRENT_CONNECTION_ID	other	current_connection_id()	UBIGINT	Get the current connection_id
+CURRENT_DATABASE	other	current_database()		Returns the name of the currently active database
+CURRENT_DATE	datetime	current_date()	DATE	
+CURRENT_LOCALTIME	datetime	current_localtime()	TIME	
+CURRENT_LOCALTIMESTAMP	datetime	current_localtimestamp()	TIMESTAMP	
+CURRENT_QUERY	other	current_query()		Returns the current query as a string
+CURRENT_QUERY_ID	other	current_query_id()	UBIGINT	Get the current query_id
+CURRENT_ROLE	other	current_role()		
+CURRENT_SCHEMA	other	current_schema()		Returns the name of the currently active schema. Default is main
+CURRENT_SCHEMAS	other	current_schemas(include_implicit)		Returns list of schemas. Pass a parameter of True to include implicit schemas
+CURRENT_SETTING	string	current_setting(setting_name)	ANY	Returns the current value of the configuration setting
+CURRENT_TRANSACTION_ID	other	current_transaction_id()	UBIGINT	Get the current global transaction_id
+CURRENT_USER	other	current_user()		
+CURRVAL	string	currval(sequence_name)	BIGINT	Return the current value of the sequence. Note that nextval must be called at least once prior to calling currval.
+DAMERAU_LEVENSHTEIN	string	damerau_levenshtein(s1, s2)	BIGINT	Extension of Levenshtein distance to also include transposition of adjacent characters as an allowed edit operation. In other words, the minimum number of edit operations (insertions, deletions, substitutions or transpositions) required to change one string to another. Characters of different cases (e.g., `a` and `A`) are considered different.
+DATABASE_LIST	table	PRAGMA database_list()		
+DATABASE_SIZE	table	PRAGMA database_size()		
+DATE_ADD	other	date_add(date, interval)		
+DATE_DIFF	datetime	date_diff(part, startdate, enddate)	BIGINT	The number of partition boundaries between the timestamps
+DATE_PART	datetime	date_part(part, ts)	DOUBLE	Get subfield (equivalent to extract)
+DATE_SUB	datetime	date_sub(part, startdate, enddate)	BIGINT	The number of complete partitions between the timestamps
+DATE_TRUNC	datetime	date_trunc(part, timestamp)	TIMESTAMP	Truncate to specified precision
+DATEDIFF	datetime	datediff(part, startdate, enddate)	BIGINT	The number of partition boundaries between the timestamps
+DATEPART	datetime	datepart(part, ts)	DOUBLE	Get subfield (equivalent to extract)
+DATESUB	datetime	datesub(part, startdate, enddate)	BIGINT	The number of complete partitions between the timestamps
+DATETRUNC	datetime	datetrunc(part, timestamp)	TIMESTAMP	Truncate to specified precision
+DAY	datetime	day(ts)	BIGINT	Extract the day component from a date or timestamp
+DAYNAME	datetime	dayname(ts)	VARCHAR	The (English) name of the weekday
+DAYOFMONTH	datetime	dayofmonth(ts)	BIGINT	Extract the dayofmonth component from a date or timestamp
+DAYOFWEEK	datetime	dayofweek(ts)	BIGINT	Extract the dayofweek component from a date or timestamp
+DAYOFYEAR	datetime	dayofyear(ts)	BIGINT	Extract the dayofyear component from a date or timestamp
+DAYS_IN_MONTH	other	days_in_month(date)		
+DECADE	datetime	decade(ts)	BIGINT	Extract the decade component from a date or timestamp
+DECIMAL_AVERAGE	aggregate	decimal_average(arg)	DECIMAL	Computes the average of a DECIMAL column using exact integer arithmetic with banker's rounding. Returns a DECIMAL with the same width and scale as the input.
+DECIMAL_DIVISION	numeric	decimal_division(x, y)	DECIMAL	Divides two DECIMAL values using exact integer arithmetic and round-half-to-even, returning a DECIMAL result with scale determined by SQL Server semantics (result_scale = max(6, s1 + p2 + 1)).
+DECODE	other	decode(blob)	VARCHAR	Converts `blob` to `VARCHAR`. Invalid UTF-8 is handled based on the error behavior argument. Can be 'strict' (default, fail), 'replace' to replace invalid characters with '?', or 'ignore' to skip invalid characters.
+DEGREES	numeric	degrees(x)	DOUBLE	Converts radians to degrees
+DENSE_RANK	window	dense_rank()	BIGINT	The rank of the current row without gaps
+DEREGISTER_EXTERNAL_RESOURCE	table	deregister_external_resource(name)		
+DESTROY_EXTERNAL_RESOURCE	table	destroy_external_resource(deleter_function, payload)		
+DISABLE_CHECKPOINT_ON_SHUTDOWN	table	PRAGMA disable_checkpoint_on_shutdown()		
+DISABLE_LOGGING	table	disable_logging()		
+DISABLE_OBJECT_CACHE	table	PRAGMA disable_object_cache()		
+DISABLE_OPTIMIZER	table	PRAGMA disable_optimizer()		
+DISABLE_PRINT_PROGRESS_BAR	table	PRAGMA disable_print_progress_bar()		
+DISABLE_PROFILE	table	PRAGMA disable_profile()		
+DISABLE_PROFILING	table	PRAGMA disable_profiling()		
+DISABLE_PROGRESS_BAR	table	PRAGMA disable_progress_bar()		
+DISABLE_VERIFICATION	table	PRAGMA disable_verification()		
+DISABLE_VERIFY_PARALLELISM	table	PRAGMA disable_verify_parallelism()		
+DIVIDE	numeric	divide(left, right)	BIGINT	
+DUCKDB_APPROX_DATABASE_COUNT	table	duckdb_approx_database_count()		
+DUCKDB_AVAILABLE_METRICS	table	duckdb_available_metrics()		
+DUCKDB_COLUMNS	table	duckdb_columns()		
+DUCKDB_CONNECTION_COUNT	table	duckdb_connection_count()		
+DUCKDB_CONSTRAINTS	table	duckdb_constraints()		
+DUCKDB_COORDINATE_SYSTEMS	table	duckdb_coordinate_systems()		
+DUCKDB_DATABASES	table	duckdb_databases()		
+DUCKDB_DEPENDENCIES	table	duckdb_dependencies()		
+DUCKDB_DIALECTS	table	duckdb_dialects()		
+DUCKDB_EVICTION_QUEUES	table	duckdb_eviction_queues()		
+DUCKDB_EXTENSION_REPOSITORIES	table	duckdb_extension_repositories()		
+DUCKDB_EXTENSIONS	table	duckdb_extensions()		
+DUCKDB_EXTERNAL_FILE_CACHE	table	duckdb_external_file_cache()		
+DUCKDB_EXTERNAL_RESOURCE_TYPES	table	duckdb_external_resource_types()		
+DUCKDB_EXTERNAL_RESOURCES	table	duckdb_external_resources(discover, type)		
+DUCKDB_FUNCTIONS	table	duckdb_functions()		
+DUCKDB_GRAMMAR_EXTENSIONS	table	duckdb_grammar_extensions()		
+DUCKDB_INDEXES	table	duckdb_indexes()		
+DUCKDB_KEYWORDS	table	duckdb_keywords()		
+DUCKDB_LIVE_QUERY_METRICS	table	duckdb_live_query_metrics()		
+DUCKDB_LOG_CONTEXTS	table	duckdb_log_contexts()		
+DUCKDB_LOGS	table	duckdb_logs(denormalized_table)		
+DUCKDB_LOGS_PARSED	table	duckdb_logs_parsed(log_type)		
+DUCKDB_MEMORY	table	duckdb_memory()		
+DUCKDB_OPTIMIZERS	table	duckdb_optimizers()		
+DUCKDB_PREPARED_STATEMENTS	table	duckdb_prepared_statements()		
+DUCKDB_PROFILING_SETTINGS	table	duckdb_profiling_settings()		
+DUCKDB_SCHEMAS	table	duckdb_schemas()		
+DUCKDB_SECRET_TYPE_PARAMETERS	table	duckdb_secret_type_parameters()		
+DUCKDB_SECRET_TYPES	table	duckdb_secret_types()		
+DUCKDB_SECRETS	table	duckdb_secrets(redact)		
+DUCKDB_SEQUENCES	table	duckdb_sequences()		
+DUCKDB_SETTINGS	table	duckdb_settings(debug, deprecated, include_all)		
+DUCKDB_TABLE_SAMPLE	table	duckdb_table_sample(table_name)		
+DUCKDB_TABLES	table	duckdb_tables()		
+DUCKDB_TEMPORARY_FILES	table	duckdb_temporary_files()		
+DUCKDB_TRIGGERS	table	duckdb_triggers()		
+DUCKDB_TYPES	table	duckdb_types()		
+DUCKDB_VARIABLES	table	duckdb_variables()		
+DUCKDB_VIEWS	table	duckdb_views()		
+EDITDIST3	string	editdist3(s1, s2)	BIGINT	The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different.
+ELEMENT_AT	other	element_at(map, key)	V[]	Returns a list containing the value for a given key or an empty list if the key is not contained in the map. The type of the key provided in the second parameter must match the type of the map’s keys else an error is returned
+ENABLE_CHECKPOINT_ON_SHUTDOWN	table	PRAGMA enable_checkpoint_on_shutdown()		
+ENABLE_LOGGING	table	enable_logging(level, storage, storage_config, storage_path, storage_normalize, storage_buffer_size, ...)		
+ENABLE_OBJECT_CACHE	table	PRAGMA enable_object_cache()		
+ENABLE_OPTIMIZER	table	PRAGMA enable_optimizer()		
+ENABLE_PRINT_PROGRESS_BAR	table	PRAGMA enable_print_progress_bar()		
+ENABLE_PROFILE	table	PRAGMA enable_profile()		
+ENABLE_PROFILING	table	PRAGMA enable_profiling()		
+ENABLE_PROGRESS_BAR	table	PRAGMA enable_progress_bar()		
+ENABLE_VERIFICATION	table	PRAGMA enable_verification()		
+ENCODE	string	encode(string)	BLOB	Converts the `string` to `BLOB`. Converts UTF-8 characters into literal encoding.
+ENDS_WITH	string	ends_with(string, search_string)	BOOLEAN	Returns `true` if `string` ends with `search_string`.
+ENTROPY	aggregate	entropy(x)	DOUBLE	Returns the log-2 entropy of count input-values.
+ENUM_CODE	other	enum_code(enum)	ANY	Returns the numeric value backing the given enum value
+ENUM_FIRST	other	enum_first(enum)	VARCHAR	Returns the first value of the input enum type
+ENUM_LAST	other	enum_last(enum)	VARCHAR	Returns the last value of the input enum type
+ENUM_RANGE	other	enum_range(enum)	VARCHAR[]	Returns all values of the input enum type as an array
+ENUM_RANGE_BOUNDARY	other	enum_range_boundary(start, end)	VARCHAR[]	Returns the range between the two given enum values as an array. The values must be of the same enum type. When the first parameter is NULL, the result starts with the first value of the enum type. When the second parameter is NULL, the result ends with the last value of the enum type
+EPOCH	datetime	epoch(temporal)	DOUBLE	Extract the epoch component from a temporal type
+EPOCH_MS	datetime	epoch_ms(temporal)	TIMESTAMP	Extract the epoch component in milliseconds from a temporal type
+EPOCH_NS	datetime	epoch_ns(temporal)	BIGINT	Extract the epoch component in nanoseconds from a temporal type
+EPOCH_US	datetime	epoch_us(temporal)	BIGINT	Extract the epoch component in microseconds from a temporal type
+EQUI_WIDTH_BINS	numeric	equi_width_bins(min, max, bin_count, nice_rounding)	ANY[]	Generates bin_count equi-width bins between the min and max. If enabled nice_rounding makes the numbers more readable/less jagged
+ERA	datetime	era(ts)	BIGINT	Extract the era component from a date or timestamp
+ERROR	string	error(message)		Throws the given error message
+EVEN	numeric	even(x)	DOUBLE	Rounds x to next even number by rounding away from zero
+EXP	numeric	exp(x)	DOUBLE	Computes e to the power of x
+EXTENSION_VERSIONS	table	PRAGMA extension_versions()		
+FACTORIAL	numeric	factorial(x)	HUGEINT	Factorial of x. Computes the product of the current integer and all integers below it
+FAVG	aggregate	favg(x)	DOUBLE	Calculates the average using a more accurate floating point summation (Kahan Sum)
+FDIV	other	fdiv(x, y)		
+FILL	window	fill(expr)	ANY	Fill in missing values using linear interpolation with ORDER BY as the X-axis.
+FILTER	array	filter(list, lambda)	ANY[]	Constructs a list from those elements of the input `list` for which the `lambda` function returns `true`. DuckDB must be able to cast the `lambda` function's return type to `BOOL`. The return type of `list_filter` is the same as the input list's.
+FINALIZE	other	finalize(state)	INVALID	
+FIRST	aggregate	first(arg)	ANY	Returns the first value (NULL or non-NULL) from arg. This function is affected by ordering.
+FIRST_VALUE	window	first_value(expr)	ANY	The first value of expr in the frame. Can IGNORE or RESPECT NULLS.
+FLATTEN	array	flatten(nested_list)	T[]	Flattens a nested list by one level.
+FLOOR	numeric	floor(x)	DECIMAL	Rounds the number down
+FMOD	numeric	fmod(x, y)	DOUBLE	Calculates the modulo value with the sign of y. Always returns a floating point number.
+FORCE_CHECKPOINT	table	PRAGMA force_checkpoint()		
+FORMAT	string	format(format, ...)	VARCHAR	Formats a string using the fmt syntax.
+FORMAT_BYTES	string	format_bytes(integer)	VARCHAR	Converts `integer` to a human-readable representation using units based on powers of 2 (KiB, MiB, GiB, etc.).
+FORMAT_PG_TYPE	other	format_pg_type(logical_type, type_name)		
+FORMAT_TYPE	other	format_type(type_oid, typemod)		
+FORMATREADABLEDECIMALSIZE	string	formatreadabledecimalsize(integer)	VARCHAR	Converts `integer` to a human-readable representation using units based on powers of 10 (KB, MB, GB, etc.).
+FORMATREADABLESIZE	string	formatreadablesize(integer)	VARCHAR	Converts `integer` to a human-readable representation using units based on powers of 2 (KiB, MiB, GiB, etc.).
+FROM_BASE64	string	from_base64(string)	BLOB	Converts a base64 encoded `string` to a character string (`BLOB`).
+FROM_BINARY	string	from_binary(value)	BLOB	Converts a `value` from binary representation to a blob.
+FROM_HEX	string	from_hex(value)	BLOB	Converts a `value` from hexadecimal representation to a blob.
+FROM_JSON	json	from_json(json, structure)	ANY	
+FROM_JSON_STRICT	json	from_json_strict(json, structure)	ANY	
+FSUM	aggregate	fsum(arg)	DOUBLE	Calculates the sum using a more accurate floating point summation (Kahan Sum).
+FUNCTIONS	table	PRAGMA functions()		
+GAMMA	numeric	gamma(x)	DOUBLE	Interpolation of (x-1) factorial (so decimal inputs are allowed)
+GCD	numeric	gcd(x, y)	BIGINT	Computes the greatest common divisor of x and y
+GEN_RANDOM_UUID	other	gen_random_uuid()	UUID	Returns a random UUID v4 similar to this: eeccb8c5-9943-b2bb-bb5e-222f4e14b687
+GENERATE_SERIES	array	generate_series(stop)	BIGINT[]	Creates a list of values between `start` and `stop` - the stop parameter is inclusive.
+GENERATE_SUBSCRIPTS	other	generate_subscripts(arr, dim)		
+GEOMEAN	other	geomean(x)		
+GEOMETRIC_MEAN	other	geometric_mean(x)		
+GET_BIT	other	get_bit(bitstring, index)	INTEGER	Extracts the nth bit from bitstring; the first (leftmost) bit is indexed 0
+GET_BLOCK_SIZE	other	get_block_size(db_name)		
+GET_CURRENT_TIME	datetime	get_current_time()	TIME WITH TIME ZONE	
+GET_CURRENT_TIMESTAMP	datetime	get_current_timestamp()	TIMESTAMP WITH TIME ZONE	Returns the current timestamp
+GET_TYPE	other	get_type(expression)	TYPE	Returns the type of the result of the expression
+GETVARIABLE	string	getvariable(variable_name)	ANY	
+GLOB	table	glob(pattern)		
+GRADE_UP	array	grade_up(list)	BIGINT[]	Works like list_sort, but the results are the indexes that correspond to the position in the original list instead of the actual values.
+GREATEST	string	greatest(arg1, ...)	ANY	Returns the largest value. For strings lexicographical ordering is used. Note that lowercase characters are considered “larger” than uppercase characters and collations are not supported.
+GREATEST_COMMON_DIVISOR	numeric	greatest_common_divisor(x, y)	BIGINT	Computes the greatest common divisor of x and y
+GROUP_CONCAT	aggregate	group_concat(str)	VARCHAR	Concatenates the column string values with an optional separator.
+HAMMING	string	hamming(s1, s2)	BIGINT	The Hamming distance between to strings, i.e., the number of positions with different characters for two strings of equal length. Strings must be of equal length. Characters of different cases (e.g., `a` and `A`) are considered different.
+HAS_ANY_COLUMN_PRIVILEGE	other	has_any_column_privilege(table, privilege)		
+HAS_COLUMN_PRIVILEGE	other	has_column_privilege(table, column, privilege)		
+HAS_DATABASE_PRIVILEGE	other	has_database_privilege(database, privilege)		
+HAS_FOREIGN_DATA_WRAPPER_PRIVILEGE	other	has_foreign_data_wrapper_privilege(fdw, privilege)		
+HAS_FUNCTION_PRIVILEGE	other	has_function_privilege(function, privilege)		
+HAS_LANGUAGE_PRIVILEGE	other	has_language_privilege(language, privilege)		
+HAS_SCHEMA_PRIVILEGE	other	has_schema_privilege(schema, privilege)		
+HAS_SEQUENCE_PRIVILEGE	other	has_sequence_privilege(sequence, privilege)		
+HAS_SERVER_PRIVILEGE	other	has_server_privilege(server, privilege)		
+HAS_TABLE_PRIVILEGE	other	has_table_privilege(table, privilege)		
+HAS_TABLESPACE_PRIVILEGE	other	has_tablespace_privilege(tablespace, privilege)		
+HASH	string	hash(value, ...)	UBIGINT	Returns a `UBIGINT` with the hash of the `value`. Note that this is not a cryptographic hash.
+HEX	string	hex(blob)	VARCHAR	Converts `blob` to `VARCHAR` using hexadecimal encoding.
+HISTOGRAM	aggregate	histogram(arg)	MAP	Returns a LIST of structs with the fields bucket and count.
+HISTOGRAM_EXACT	aggregate	histogram_exact(arg, bins)	MAP	Returns a LIST of structs with the fields bucket and count matching the buckets exactly.
+HISTOGRAM_VALUES	table	histogram_values(source, col_name, bin_count, technique)		
+HIVE_PARTITION_COMPONENT	string	hive_partition_component(name, value)	VARCHAR	Returns the hive partition directory for a partition column and its value, e.g. name=value. The name and the value are escaped like url_encode does, a NULL value becomes __HIVE_DEFAULT_PARTITION__.
+HOUR	datetime	hour(ts)	BIGINT	Extract the hour component from a date or timestamp
+ICU_CALENDAR_NAMES	table	icu_calendar_names()		
+ICU_SORT_KEY	string	icu_sort_key(str, collator)	VARCHAR	
+IF	other	if(a, b, c)		
+ILIKE_ESCAPE	string	ilike_escape(string, like_specifier, escape_character)	BOOLEAN	Returns `true` if the `string` matches the `like_specifier` (see Pattern Matching) using case-insensitive matching. `escape_character` is used to search for wildcard characters in the `string`.
+IMPORT_DATABASE	table	PRAGMA import_database(path)		
+IN_SEARCH_PATH	string	in_search_path(database_name, schema_name)	BOOLEAN	Returns whether or not the database/schema are in the search path
+INDEX_KEY	other	index_key(path, name, ...)	BLOB	Generate index keys for a named index on a table (specified by a path struct with required 'table' and optional 'catalog'/'schema' fields) from key column arguments. Currently only supports ART indexes.
+INET_CLIENT_ADDR	other	inet_client_addr()		
+INET_CLIENT_PORT	other	inet_client_port()		
+INET_SERVER_ADDR	other	inet_server_addr()		
+INET_SERVER_PORT	other	inet_server_port()		
+INSTR	string	instr(string, search_string)	BIGINT	Returns location of first occurrence of `search_string` in `string`, counting from 1. Returns 0 if no match found.
+INVOKE	other	invoke(lambda, arg1, ...)	ANY	Invokes a lambda function with the given arguments
+IS_HISTOGRAM_OTHER_BIN	other	is_histogram_other_bin(val)	BOOLEAN	Whether or not the provided value is the histogram "other" bin (used for values not belonging to any provided bin)
+ISFINITE	datetime	isfinite(x)	BOOLEAN	Returns true if the floating point value is finite, false otherwise
+ISINF	datetime	isinf(x)	BOOLEAN	Returns true if the floating point value is infinite, false otherwise
+ISNAN	numeric	isnan(x)	BOOLEAN	Returns true if the floating point value is not a number, false otherwise
+ISODOW	datetime	isodow(ts)	BIGINT	Extract the isodow component from a date or timestamp
+ISOYEAR	datetime	isoyear(ts)	BIGINT	Extract the isoyear component from a date or timestamp
+JACCARD	string	jaccard(s1, s2)	DOUBLE	The Jaccard similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.
+JARO_SIMILARITY	string	jaro_similarity(s1, s2)	DOUBLE	The Jaro similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
+JARO_WINKLER_SIMILARITY	string	jaro_winkler_similarity(s1, s2)	DOUBLE	The Jaro-Winkler similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
+JSON	json	json(x)		
+JSON_ARRAY	json	json_array(...)	JSON	
+JSON_ARRAY_LENGTH	json	json_array_length(json)	UBIGINT	
+JSON_CONTAINS	json	json_contains(haystack, needle)	BOOLEAN	
+JSON_COPY_STRFTIME_IF_DATE	json	json_copy_strftime_if_date(x, format)		
+JSON_COPY_STRFTIME_IF_TIMESTAMP	json	json_copy_strftime_if_timestamp(x, format)		
+JSON_DEEP_MERGE	json	json_deep_merge(json1, json2, ...)	JSON	
+JSON_DESERIALIZE_SQL	json	json_deserialize_sql(json)	VARCHAR	
+JSON_EACH	table	json_each(json)		
+JSON_EXECUTE_SERIALIZED_SQL	table	PRAGMA json_execute_serialized_sql(serialized_sql)		
+JSON_EXISTS	json	json_exists(json, path)	BOOLEAN[]	
+JSON_EXTRACT	json	json_extract(json, index)	JSON	
+JSON_EXTRACT_PATH	json	json_extract_path(json, index)	JSON	
+JSON_EXTRACT_PATH_TEXT	json	json_extract_path_text(json, index)	VARCHAR	
+JSON_EXTRACT_STRING	json	json_extract_string(json, index)	VARCHAR	
+JSON_GROUP_ARRAY	json	json_group_array(x)		
+JSON_GROUP_OBJECT	json	json_group_object(n, v)		
+JSON_GROUP_STRUCTURE	json	json_group_structure(x)		
+JSON_INSERT	json	json_insert(json, path, value)	JSON	
+JSON_KEYS	json	json_keys(json)	VARCHAR[]	
+JSON_MERGE_PATCH	json	json_merge_patch(json1, json2, ...)	JSON	
+JSON_MERGE_PATCH_DIFF	json	json_merge_patch_diff(old, new)	JSON	
+JSON_NORMALIZE	json	json_normalize(json)	VARCHAR	
+JSON_OBJECT	json	json_object(...)	JSON	
+JSON_PRETTY	json	json_pretty(json)	VARCHAR	
+JSON_QUOTE	json	json_quote(...)	JSON	
+JSON_REMOVE	json	json_remove(json, path)	JSON	
+JSON_REPLACE	json	json_replace(json, path, value)	JSON	
+JSON_SERIALIZE_PLAN	json	json_serialize_plan(sql, skip_null, skip_empty, skip_default, format, optimize)	JSON	
+JSON_SERIALIZE_SQL	json	json_serialize_sql(sql, skip_null, skip_empty, skip_default, format)	JSON	
+JSON_SET	json	json_set(json, path, value)	JSON	
+JSON_STRIP_NULLS	json	json_strip_nulls(json)	JSON	
+JSON_STRUCTURE	json	json_structure(json)	JSON	
+JSON_TRANSFORM	json	json_transform(json, structure)	ANY	
+JSON_TRANSFORM_STRICT	json	json_transform_strict(json, structure)	ANY	
+JSON_TREE	table	json_tree(json)		
+JSON_TYPE	json	json_type(json)	VARCHAR	
+JSON_VALID	json	json_valid(json)	BOOLEAN	
+JSON_VALUE	json	json_value(json, index)	VARCHAR	
+JULIAN	datetime	julian(ts)	DOUBLE	Extract the Julian Day number from a date or timestamp
+KAHAN_SUM	aggregate	kahan_sum(arg)	DOUBLE	Calculates the sum using a more accurate floating point summation (Kahan Sum).
+KURTOSIS	aggregate	kurtosis(x)	DOUBLE	Returns the excess kurtosis (Fisher’s definition) of all input values, with a bias correction according to the sample size
+KURTOSIS_POP	aggregate	kurtosis_pop(x)	DOUBLE	Returns the excess kurtosis (Fisher’s definition) of all input values, without bias correction
+LAG	window	lag(col, offset, default)	T	The value of expr n rows after the current row, or the default. Can IGNORE or RESPECT NULLS.
+LAST	aggregate	last(arg)	ANY	Returns the last value of a column. This function is affected by ordering.
+LAST_DAY	datetime	last_day(ts)	DATE	Returns the last day of the month
+LAST_VALUE	window	last_value(expr)	ANY	The last value of expr in the frame. Can IGNORE or RESPECT NULLS.
+LCASE	string	lcase(string)	VARCHAR	Converts `string` to lower case.
+LCM	numeric	lcm(x, y)	BIGINT	Computes the least common multiple of x and y
+LEAD	window	lead(col, offset, default)	T	The value of expr n rows after the current row, or the default. Can IGNORE or RESPECT NULLS.
+LEAST	string	least(arg1, ...)	ANY	Returns the smallest value. For strings lexicographical ordering is used. Note that uppercase characters are considered “smaller” than lowercase characters, and collations are not supported.
+LEAST_COMMON_MULTIPLE	numeric	least_common_multiple(x, y)	BIGINT	Computes the least common multiple of x and y
+LEFT	string	left(string, count)	VARCHAR	Extracts the left-most count characters.
+LEFT_GRAPHEME	string	left_grapheme(string, count)	VARCHAR	Extracts the left-most count grapheme clusters.
+LEN	numeric	len(bit)	BIGINT	Returns the bit-length of the `bit` argument.
+LENGTH	numeric	length(bit)	BIGINT	Returns the bit-length of the `bit` argument.
+LENGTH_GRAPHEME	string	length_grapheme(string)	BIGINT	Number of grapheme clusters in `string`.
+LEVENSHTEIN	string	levenshtein(s1, s2)	BIGINT	The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different.
+LGAMMA	numeric	lgamma(x)	DOUBLE	Computes the log of the gamma function
+LIKE_ESCAPE	string	like_escape(string, like_specifier, escape_character)	BOOLEAN	Returns `true` if the `string` matches the `like_specifier` (see Pattern Matching) using case-sensitive matching. `escape_character` is used to search for wildcard characters in the `string`.
+LIST	aggregate	list(arg)	T[]	Returns a LIST containing all the values of a column.
+LIST_AGGR	array	list_aggr(list, function_name, ...)	ANY	Executes the aggregate function `function_name` on the elements of `list`.
+LIST_AGGREGATE	array	list_aggregate(list, function_name, ...)	ANY	Executes the aggregate function `function_name` on the elements of `list`.
+LIST_ANY_VALUE	array	list_any_value(l)		
+LIST_APPEND	array	list_append(l, e)		
+LIST_APPLY	array	list_apply(list, lambda)	ANY[]	Returns a list that is the result of applying the `lambda` function to each element of the input `list`. The return type is defined by the return type of the `lambda` function.
+LIST_APPROX_COUNT_DISTINCT	array	list_approx_count_distinct(l)		
+LIST_AVG	array	list_avg(l)		
+LIST_BIT_AND	array	list_bit_and(l)		
+LIST_BIT_OR	array	list_bit_or(l)		
+LIST_BIT_XOR	array	list_bit_xor(l)		
+LIST_BOOL_AND	array	list_bool_and(l)		
+LIST_BOOL_OR	array	list_bool_or(l)		
+LIST_CAT	array	list_cat(...)	ANY[]	Concatenates lists. `NULL` inputs are skipped. See also operator `||`.
+LIST_CONCAT	array	list_concat(...)	ANY[]	Concatenates lists. `NULL` inputs are skipped. See also operator `||`.
+LIST_CONTAINS	array	list_contains(list, element)	BOOLEAN	Returns true if the list contains the element.
+LIST_COSINE_DISTANCE	array	list_cosine_distance(list1, list2)	DOUBLE	Computes the cosine distance between two same-sized lists.
+LIST_COSINE_SIMILARITY	array	list_cosine_similarity(list1, list2)	DOUBLE	Computes the cosine similarity between two same-sized lists.
+LIST_COUNT	array	list_count(l)		
+LIST_DISTANCE	array	list_distance(list1, list2)	DOUBLE	Calculates the Euclidean distance between two points with coordinates given in two inputs lists of equal length.
+LIST_DISTINCT	array	list_distinct(list)	T[]	Removes all duplicates and `NULL` values from a list. Does not preserve the original order.
+LIST_DOT_PRODUCT	array	list_dot_product(list1, list2)	DOUBLE	Computes the inner product between two same-sized lists.
+LIST_ELEMENT	array	list_element(list, index)	T	Extract the `index`th (1-based) value from the list.
+LIST_ENTROPY	array	list_entropy(l)		
+LIST_EXTRACT	array	list_extract(list, index)	T	Extract the `index`th (1-based) value from the list.
+LIST_FILTER	array	list_filter(list, lambda)	ANY[]	Constructs a list from those elements of the input `list` for which the `lambda` function returns `true`. DuckDB must be able to cast the `lambda` function's return type to `BOOL`. The return type of `list_filter` is the same as the input list's.
+LIST_FIRST	array	list_first(l)		
+LIST_GRADE_UP	array	list_grade_up(list)	BIGINT[]	Works like list_sort, but the results are the indexes that correspond to the position in the original list instead of the actual values.
+LIST_HAS	array	list_has(list, element)	BOOLEAN	Returns true if the list contains the element.
+LIST_HAS_ALL	array	list_has_all(list1, list2)	BOOLEAN	Returns true if all elements of list2 are in list1. NULLs are ignored.
+LIST_HAS_ANY	array	list_has_any(list1, list2)	BOOLEAN	Returns true if the lists have any element in common. NULLs are ignored.
+LIST_HISTOGRAM	array	list_histogram(l)		
+LIST_INDEXOF	array	list_indexof(list, element)	INTEGER	Returns the index of the `element` if the `list` contains the `element`. If the `element` is not found, it returns `NULL`.
+LIST_INNER_PRODUCT	array	list_inner_product(list1, list2)	DOUBLE	Computes the inner product between two same-sized lists.
+LIST_INTERSECT	array	list_intersect(list1, list2)	T[]	Returns a list containing the distinct elements that are present in both `list1` and `list2`.
+LIST_KURTOSIS	array	list_kurtosis(l)		
+LIST_KURTOSIS_POP	array	list_kurtosis_pop(l)		
+LIST_LAST	array	list_last(l)		
+LIST_MAD	array	list_mad(l)		
+LIST_MAX	array	list_max(l)		
+LIST_MEDIAN	array	list_median(l)		
+LIST_MIN	array	list_min(l)		
+LIST_MODE	array	list_mode(l)		
+LIST_NEGATIVE_DOT_PRODUCT	array	list_negative_dot_product(list1, list2)	DOUBLE	Computes the negative inner product between two same-sized lists.
+LIST_NEGATIVE_INNER_PRODUCT	array	list_negative_inner_product(list1, list2)	DOUBLE	Computes the negative inner product between two same-sized lists.
+LIST_PACK	array	list_pack()	"NULL"[]	Creates a LIST containing the argument values.
+LIST_POSITION	array	list_position(list, element)	INTEGER	Returns the index of the `element` if the `list` contains the `element`. If the `element` is not found, it returns `NULL`.
+LIST_PREPEND	array	list_prepend(e, l)		
+LIST_PRODUCT	array	list_product(l)		
+LIST_REDUCE	array	list_reduce(list, lambda)	ANY	Reduces all elements of the input `list` into a single scalar value by executing the `lambda` function on a running result and the next list element. The `lambda` function has an optional `initial_value` argument.
+LIST_RESIZE	array	list_resize(list, size)	ANY[]	Resizes the `list` to contain `size` elements. Initializes new elements with `value` or `NULL` if `value` is not set.
+LIST_REVERSE	array	list_reverse(l)		
+LIST_REVERSE_SORT	array	list_reverse_sort(list)	ANY[]	Sorts the elements of the list in reverse order.
+LIST_SELECT	array	list_select(value_list, index_list)	T[]	Returns a list based on the elements selected by the `index_list`.
+LIST_SEM	array	list_sem(l)		
+LIST_SKEWNESS	array	list_skewness(l)		
+LIST_SLICE	string	list_slice(list, begin, end)	ANY	Extracts a sublist or substring using slice conventions. Negative values are accepted.
+LIST_SORT	array	list_sort(list)	ANY[]	Sorts the elements of the list.
+LIST_STDDEV_POP	array	list_stddev_pop(l)		
+LIST_STDDEV_SAMP	array	list_stddev_samp(l)		
+LIST_STRING_AGG	array	list_string_agg(l)		
+LIST_SUM	array	list_sum(l)		
+LIST_TRANSFORM	array	list_transform(list, lambda)	ANY[]	Returns a list that is the result of applying the `lambda` function to each element of the input `list`. The return type is defined by the return type of the `lambda` function.
+LIST_UNIQUE	array	list_unique(list)	UBIGINT	Counts the unique elements of a `list`.
+LIST_VALUE	array	list_value()	"NULL"[]	Creates a LIST containing the argument values.
+LIST_VAR_POP	array	list_var_pop(l)		
+LIST_VAR_SAMP	array	list_var_samp(l)		
+LIST_WHERE	array	list_where(value_list, mask_list)	T[]	Returns a list with the `BOOLEAN`s in `mask_list` applied as a mask to the `value_list`.
+LIST_ZIP	array	list_zip(...)	STRUCT[]	Zips n `LIST`s to a new `LIST` whose length will be that of the longest list. Its elements are structs of n elements from each list `list_1`, …, `list_n`, missing elements are replaced with `NULL`. If `truncate` is set, all lists are truncated to the smallest list length.
+LISTAGG	aggregate	listagg(str)	VARCHAR	Concatenates the column string values with an optional separator.
+LN	numeric	ln(x)	DOUBLE	Computes the natural logarithm of x
+LOG	numeric	log(x)	DOUBLE	Computes the logarithm of x to base b. b may be omitted, in which case the default 10
+LOG10	numeric	log10(x)	DOUBLE	Computes the 10-log of x
+LOG2	numeric	log2(x)	DOUBLE	Computes the 2-log of x
+LOWER	string	lower(string)	VARCHAR	Converts `string` to lower case.
+LPAD	string	lpad(string, count, character)	VARCHAR	Pads the `string` with the `character` on the left until it has `count` characters. Truncates the `string` on the right if it has more than `count` characters.
+LTRIM	string	ltrim(string)	VARCHAR	Removes any occurrences of any of the `characters` from the left side of the `string`. `characters` defaults to `space`.
+LTTB	aggregate	lttb(x, y, n)	STRUCT(x DOUBLE, y DOUBLE)[]	Downsamples the (x, y) points to (at most) n representative points using the Largest Triangle Three Buckets algorithm. Returns a LIST of STRUCT(x, y); the points must be ordered by x (use lttb(x, y, n ORDER BY x)).
+MAD	aggregate	mad(x)	INTERVAL	Returns the median absolute deviation for the values within x. NULL values are ignored. Temporal types return a positive INTERVAL.
+MAKE_DATE	datetime	make_date(date-struct)	DATE	The date for the given struct.
+MAKE_TIME	datetime	make_time(hour, minute, seconds)	TIME	The time for the given parts
+MAKE_TIMESTAMP	datetime	make_timestamp(micros)	TIMESTAMP	The timestamp for the given parts
+MAKE_TIMESTAMP_MS	datetime	make_timestamp_ms(nanos)	TIMESTAMP	The timestamp for the given microseconds since the epoch
+MAKE_TIMESTAMP_NS	datetime	make_timestamp_ns(nanos)	TIMESTAMP_NS	The timestamp for the given nanoseconds since epoch
+MAKE_TIMESTAMPTZ	datetime	make_timestamptz(micros)	TIMESTAMP WITH TIME ZONE	
+MAKE_TYPE	string	make_type(name, ...)	TYPE	Construct a type from its name and optional parameters
+MAP	array	map()	MAP("NULL", "NULL")	Creates a map from a set of keys and values
+MAP_CONCAT	other	map_concat(...)	LIST	Returns a map created from merging the input maps, on key collision the value is taken from the last map with that key
+MAP_CONTAINS	other	map_contains(map, key)	BOOLEAN	Checks if a map contains a given key.
+MAP_CONTAINS_ENTRY	other	map_contains_entry(map, key, value)		
+MAP_CONTAINS_VALUE	other	map_contains_value(map, value)		
+MAP_ENTRIES	other	map_entries(map)	STRUCT("key" K, "value" V)[]	Returns the map entries as a list of keys/values
+MAP_EXTRACT	other	map_extract(map, key)	V[]	Returns a list containing the value for a given key or an empty list if the key is not contained in the map. The type of the key provided in the second parameter must match the type of the map’s keys else an error is returned
+MAP_EXTRACT_VALUE	other	map_extract_value(map, key)	V	Returns the value for a given key or NULL if the key is not contained in the map. The type of the key provided in the second parameter must match the type of the map’s keys else an error is returned
+MAP_FROM_ENTRIES	other	map_from_entries(map)	MAP(K, V)	Returns a map created from the entries of the array
+MAP_KEYS	other	map_keys(map)	K[]	Returns the keys of a map as a list
+MAP_TO_PG_OID	other	map_to_pg_oid(type_name)		
+MAP_TYPE_ID_TO_PG_OID	other	map_type_id_to_pg_oid(type_id)		
+MAP_VALUES	other	map_values(map)	V[]	Returns the values of a map as a list
+MAX	aggregate	max(arg)	ANY	Returns the maximum value present in arg.
+MAX_BY	aggregate	max_by(arg, val)	ANY	Finds the row with the maximum val. Calculates the non-NULL arg expression at that row.
+MD5	string	md5(blob)	VARCHAR	Returns the MD5 hash of the `blob` as a `VARCHAR`.
+MD5_NUMBER	string	md5_number(blob)	UHUGEINT	Returns the MD5 hash of the `blob` as a `HUGEINT`.
+MD5_NUMBER_LOWER	other	md5_number_lower(param)		
+MD5_NUMBER_UPPER	other	md5_number_upper(param)		
+MEAN	aggregate	mean(x)	DOUBLE	Calculates the average value for all tuples in x.
+MEDIAN	aggregate	median(x)	ANY	Returns the middle value of the set. NULL values are ignored. For even value counts, interpolate-able types (numeric, date/time) return the average of the two middle values. Non-interpolate-able types (everything else) return the lower of the two middle values.
+METADATA_INFO	table	PRAGMA metadata_info()		
+MICROSECOND	datetime	microsecond(ts)	BIGINT	Extract the microsecond component from a date or timestamp
+MILLENNIUM	datetime	millennium(ts)	BIGINT	Extract the millennium component from a date or timestamp
+MILLISECOND	datetime	millisecond(ts)	BIGINT	Extract the millisecond component from a date or timestamp
+MIN	aggregate	min(arg)	ANY	Returns the minimum value present in arg.
+MIN_BY	aggregate	min_by(arg, val)	ANY	Finds the row with the minimum val. Calculates the non-NULL arg expression at that row.
+MINUTE	datetime	minute(ts)	BIGINT	Extract the minute component from a date or timestamp
+MISMATCHES	string	mismatches(s1, s2)	BIGINT	The Hamming distance between to strings, i.e., the number of positions with different characters for two strings of equal length. Strings must be of equal length. Characters of different cases (e.g., `a` and `A`) are considered different.
+MOD	numeric	mod(left, right)	BIGINT	
+MODE	aggregate	mode(x)	ANY	Returns the most frequent value for the values within x. NULL values are ignored.
+MONTH	datetime	month(ts)	BIGINT	Extract the month component from a date or timestamp
+MONTHNAME	datetime	monthname(ts)	VARCHAR	The (English) name of the month
+MULTIPLY	numeric	multiply(left, right)	BIGINT	
+NANOSECOND	datetime	nanosecond(tsns)	BIGINT	Extract the nanosecond component from a date or timestamp
+NEXTAFTER	numeric	nextafter(x, y)	DOUBLE	Returns the next floating point value after x in the direction of y
+NEXTVAL	string	nextval(sequence_name)	BIGINT	Return the following value of the sequence.
+NFC_NORMALIZE	string	nfc_normalize(string)	VARCHAR	Converts `string` to Unicode NFC normalized string. Useful for comparisons and ordering if text data is mixed between NFC normalized and not.
+NORMALIZED_INTERVAL	datetime	normalized_interval(interval)	INTERVAL	Normalizes an INTERVAL to an equivalent interval
+NOT_ILIKE_ESCAPE	string	not_ilike_escape(string, like_specifier, escape_character)	BOOLEAN	Returns `false` if the `string` matches the `like_specifier` (see Pattern Matching) using case-insensitive matching. `escape_character` is used to search for wildcard characters in the `string`.
+NOT_LIKE_ESCAPE	string	not_like_escape(string, like_specifier, escape_character)	BOOLEAN	Returns `false` if the `string` matches the `like_specifier` (see Pattern Matching) using case-sensitive matching. `escape_character` is used to search for wildcard characters in the `string`.
+NOW	datetime	now()	TIMESTAMP WITH TIME ZONE	Returns the current timestamp
+NTH_VALUE	window	nth_value(expr, n)	ANY	The nth value of expr in the frame. Can IGNORE or RESPECT NULLS.
+NTILE	window	ntile(num_buckets)	BIGINT	The row bucket in a window partition for a given bucket count
+NULLIF	other	nullif(a, b)		
+OBJ_DESCRIPTION	other	obj_description(object_oid, catalog_name)		
+OCTET_LENGTH	other	octet_length(bitstring)	BIGINT	Returns the number of bytes in the `bitstring`.
+ORD	string	ord(string)	INTEGER	Returns an `INTEGER` representing the `unicode` codepoint of the first character in the `string`.
+OVERLAY	string	overlay(string, replacement, start)	VARCHAR	Replaces a substring of `string` starting at character `start` with `replacement`. If `count` is not specified, it defaults to the length of `replacement`. Note that a `start` value of `1` refers to the first character of the `string`.
+PARQUET_BLOOM_PROBE	table	parquet_bloom_probe(path, column_name, value)		
+PARQUET_FILE_METADATA	table	parquet_file_metadata(path)		
+PARQUET_FULL_METADATA	table	parquet_full_metadata(path)		
+PARQUET_KV_METADATA	table	parquet_kv_metadata(path)		
+PARQUET_METADATA	table	parquet_metadata(path)		
+PARQUET_PAGE_INDEX	table	parquet_page_index(path)		
+PARQUET_SCAN	table	parquet_scan(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, binary_as_string, debug_use_openssl, compression, explicit_cardinality, encryption_config, parquet_version, can_have_nan, prefetch_strategy, utf8_validation, int96_as, maximum_files_for_stats, bound_schema)		
+PARQUET_SCHEMA	table	parquet_schema(path)		
+PARSE_DIRNAME	string	parse_dirname(path)	VARCHAR	Returns the top-level directory name from the given `path`. `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.
+PARSE_DIRPATH	string	parse_dirpath(path)	VARCHAR	Returns the head of the `path` (the pathname until the last slash) similarly to Python's `os.path.dirname`. `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.
+PARSE_DUCKDB_LOG_MESSAGE	string	parse_duckdb_log_message(type, message)	ANY	Parse the message into the expected logical type
+PARSE_FILENAME	string	parse_filename(string)	VARCHAR	Returns the last component of the `path` similarly to Python's `os.path.basename` function. If `trim_extension` is `true`, the file extension will be removed (defaults to `false`). `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.
+PARSE_FORMATTED_BYTES	string	parse_formatted_bytes(string)	UBIGINT	Parses a human-readable representation of a size in bytes into an integer.
+PARSE_PATH	string	parse_path(path)	VARCHAR[]	Returns a list of the components (directories and filename) in the `path` similarly to Python's `pathlib.parts` function. `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.
+PATH_JOIN	string	path_join(path, ...)	VARCHAR	Joins path components using the platform separator, normalizing duplicate separators and dot segments. Absolute RHS components must be compatible (same scheme/parent) or raise an error.
+PERCENT_RANK	window	percent_rank()	DOUBLE	The relative rank of the current row as a fraction
+PG_COLLATION_IS_VISIBLE	other	pg_collation_is_visible(collation_oid)		
+PG_CONF_LOAD_TIME	other	pg_conf_load_time()		
+PG_CONVERSION_IS_VISIBLE	other	pg_conversion_is_visible(conversion_oid)		
+PG_FUNCTION_IS_VISIBLE	other	pg_function_is_visible(function_oid)		
+PG_GET_CONSTRAINTDEF	other	pg_get_constraintdef(constraint_oid)		
+PG_GET_EXPR	other	pg_get_expr(pg_node_tree, relation_oid)		
+PG_GET_VIEWDEF	other	pg_get_viewdef(oid)		
+PG_HAS_ROLE	other	pg_has_role(role, privilege)		
+PG_IS_OTHER_TEMP_SCHEMA	other	pg_is_other_temp_schema(schema_id)		
+PG_MY_TEMP_SCHEMA	other	pg_my_temp_schema()		
+PG_OPCLASS_IS_VISIBLE	other	pg_opclass_is_visible(opclass_oid)		
+PG_OPERATOR_IS_VISIBLE	other	pg_operator_is_visible(operator_oid)		
+PG_OPFAMILY_IS_VISIBLE	other	pg_opfamily_is_visible(opclass_oid)		
+PG_POSTMASTER_START_TIME	other	pg_postmaster_start_time()		
+PG_SIZE_PRETTY	other	pg_size_pretty(bytes)		
+PG_SLEEP	other	pg_sleep(seconds)		
+PG_TABLE_IS_VISIBLE	other	pg_table_is_visible(table_oid)		
+PG_TIMEZONE_NAMES	table	pg_timezone_names()		
+PG_TS_CONFIG_IS_VISIBLE	other	pg_ts_config_is_visible(config_oid)		
+PG_TS_DICT_IS_VISIBLE	other	pg_ts_dict_is_visible(dict_oid)		
+PG_TS_PARSER_IS_VISIBLE	other	pg_ts_parser_is_visible(parser_oid)		
+PG_TS_TEMPLATE_IS_VISIBLE	other	pg_ts_template_is_visible(template_oid)		
+PG_TYPE_IS_VISIBLE	other	pg_type_is_visible(type_oid)		
+PG_TYPEOF	other	pg_typeof(expression)		
+PI	other	pi()	DOUBLE	Returns the value of pi
+PLATFORM	table	PRAGMA platform()		
+POSITION	string	position(string, search_string)	BIGINT	Returns location of first occurrence of `search_string` in `string`, counting from 1. Returns 0 if no match found.
+POW	numeric	pow(x, y)	DOUBLE	Computes x to the power of y
+POWER	numeric	power(x, y)	DOUBLE	Computes x to the power of y
+PRAGMA_COLLATIONS	table	pragma_collations()		
+PRAGMA_DATABASE_SIZE	table	pragma_database_size()		
+PRAGMA_METADATA_INFO	table	pragma_metadata_info()		
+PRAGMA_PLATFORM	table	pragma_platform()		
+PRAGMA_SHOW	table	pragma_show(table_name)		
+PRAGMA_STORAGE_INFO	table	pragma_storage_info(table_name, include_segment_info, loaded_segments_only)		
+PRAGMA_TABLE_INFO	table	pragma_table_info(table_name)		
+PRAGMA_USER_AGENT	table	pragma_user_agent()		
+PRAGMA_VERSION	table	pragma_version()		
+PREFIX	string	prefix(string, search_string)	BOOLEAN	Returns `true` if `string` starts with `search_string`.
+PRINTF	string	printf(format, ...)	VARCHAR	Formats a `string` using printf syntax.
+PRODUCT	aggregate	product(arg)	DOUBLE	Calculates the product of all tuples in arg.
+QUANTILE	aggregate	quantile(x)	ANY	Returns the exact quantile number between 0 and 1 . If pos is a LIST of FLOATs, then the result is a LIST of the corresponding exact quantiles.
+QUANTILE_CONT	aggregate	quantile_cont(x, quantile)	BIGINT	Returns the interpolated quantile number between 0 and 1 . If pos is a LIST of FLOATs, then the result is a LIST of the corresponding interpolated quantiles.
+QUANTILE_DISC	aggregate	quantile_disc(x)	ANY	Returns the exact quantile number between 0 and 1 . If pos is a LIST of FLOATs, then the result is a LIST of the corresponding exact quantiles.
+QUARTER	datetime	quarter(ts)	BIGINT	Extract the quarter component from a date or timestamp
+QUERY	table	query(query)		
+QUERY_TABLE	table	query_table(table_name)		
+RADIANS	numeric	radians(x)	DOUBLE	Converts degrees to radians
+RANDOM	other	random()	DOUBLE	Returns a random number between 0 and 1
+RANGE	array	range(stop)	BIGINT[]	Creates a list of values between `start` and `stop` - the stop parameter is exclusive.
+RANK	window	rank()	BIGINT	The rank of the current row with gaps
+RANK_DENSE	window	rank_dense()	BIGINT	The rank of the current row without gaps
+READ_BLOB	table	read_blob(path, allow_empty)		
+READ_CSV	table	read_csv(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, sep, delim, separator, delimiter, null, date_format, timestamp_format, quote, new_line, escape, nullstr, columns, auto_type_candidates, header, auto_detect, sample_size, all_varchar, dateformat, timestampformat, normalize_names, compression, skip, max_line_size, maximum_line_size, ignore_errors, store_rejects, rejects_table, rejects_scan, rejects_limit, rejects_line_size_limit, force_not_null, buffer_size, decimal_separator, parallel, null_padding, allow_quoted_nulls, column_types, dtypes, types, names, column_names, comment, encoding, strict_mode, thousands, files_to_sniff)		
+READ_CSV_AUTO	table	read_csv_auto(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, sep, delim, separator, delimiter, null, date_format, timestamp_format, quote, new_line, escape, nullstr, columns, auto_type_candidates, header, auto_detect, sample_size, all_varchar, dateformat, timestampformat, normalize_names, compression, skip, max_line_size, maximum_line_size, ignore_errors, store_rejects, rejects_table, rejects_scan, rejects_limit, rejects_line_size_limit, force_not_null, buffer_size, decimal_separator, parallel, null_padding, allow_quoted_nulls, column_types, dtypes, types, names, column_names, comment, encoding, strict_mode, thousands, files_to_sniff)		
+READ_DUCKDB	table	read_duckdb(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, schema_name, table_name)		
+READ_JSON	table	read_json(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, maximum_object_size, ignore_errors, format, compression, columns, auto_detect, geojson, sample_size, dateformat, date_format, timestampformat, timestamp_format, records, array, maximum_sample_files, case_insensitive_keys, maximum_depth, field_appearance_threshold, convert_strings_to_integers, map_inference_threshold)		
+READ_JSON_AUTO	table	read_json_auto(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, maximum_object_size, ignore_errors, format, compression, columns, auto_detect, geojson, sample_size, dateformat, date_format, timestampformat, timestamp_format, records, array, maximum_sample_files, case_insensitive_keys, maximum_depth, field_appearance_threshold, convert_strings_to_integers, map_inference_threshold)		
+READ_JSON_OBJECTS	table	read_json_objects(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, maximum_object_size, ignore_errors, format, compression)		
+READ_JSON_OBJECTS_AUTO	table	read_json_objects_auto(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, maximum_object_size, ignore_errors, format, compression)		
+READ_NDJSON	table	read_ndjson(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, maximum_object_size, ignore_errors, format, compression, columns, auto_detect, geojson, sample_size, dateformat, date_format, timestampformat, timestamp_format, records, array, maximum_sample_files, case_insensitive_keys, maximum_depth, field_appearance_threshold, convert_strings_to_integers, map_inference_threshold)		
+READ_NDJSON_AUTO	table	read_ndjson_auto(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, maximum_object_size, ignore_errors, format, compression, columns, auto_detect, geojson, sample_size, dateformat, date_format, timestampformat, timestamp_format, records, array, maximum_sample_files, case_insensitive_keys, maximum_depth, field_appearance_threshold, convert_strings_to_integers, map_inference_threshold)		
+READ_NDJSON_OBJECTS	table	read_ndjson_objects(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, maximum_object_size, ignore_errors, format, compression)		
+READ_PARQUET	table	read_parquet(path, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, binary_as_string, debug_use_openssl, compression, explicit_cardinality, encryption_config, parquet_version, can_have_nan, prefetch_strategy, utf8_validation, int96_as, maximum_files_for_stats, bound_schema)		
+READ_SINGLE_CSV_FILE	table	read_single_csv_file(file, sep, delim, separator, delimiter, null, date_format, timestamp_format, quote, new_line, escape, nullstr, columns, auto_type_candidates, header, auto_detect, sample_size, all_varchar, dateformat, timestampformat, normalize_names, compression, skip, max_line_size, maximum_line_size, ignore_errors, store_rejects, rejects_table, rejects_scan, rejects_limit, rejects_line_size_limit, force_not_null, buffer_size, decimal_separator, parallel, null_padding, allow_quoted_nulls, column_types, dtypes, types, names, column_names, comment, encoding, strict_mode, thousands, files_to_sniff)		
+READ_SINGLE_JSON_FILE	table	read_single_json_file(file, maximum_object_size, ignore_errors, format, compression, columns, auto_detect, geojson, sample_size, dateformat, date_format, timestampformat, timestamp_format, records, array, maximum_sample_files, case_insensitive_keys, maximum_depth, field_appearance_threshold, convert_strings_to_integers, map_inference_threshold)		
+READ_SINGLE_PARQUET_FILE	table	read_single_parquet_file(file, binary_as_string, debug_use_openssl, compression, explicit_cardinality, encryption_config, parquet_version, can_have_nan, prefetch_strategy, utf8_validation, int96_as, maximum_files_for_stats)		
+READ_TEXT	table	read_text(path, allow_empty)		
+REDUCE	array	reduce(list, lambda)	ANY	Reduces all elements of the input `list` into a single scalar value by executing the `lambda` function on a running result and the next list element. The `lambda` function has an optional `initial_value` argument.
+REGEXP_ESCAPE	string	regexp_escape(string)	VARCHAR	Escapes special patterns to turn `string` into a regular expression similarly to Python's `re.escape` function.
+REGEXP_EXTRACT	string	regexp_extract(string, regex)	VARCHAR	If `string` contains the `regex` pattern, returns the capturing group specified by optional parameter `group`; otherwise, returns the empty string. The `group` must be a constant value. If no `group` is given, it defaults to 0. A set of optional regex `options` can be set.
+REGEXP_EXTRACT_ALL	string	regexp_extract_all(string, regex)	VARCHAR[]	Finds non-overlapping occurrences of the `regex` in the `string` and returns the corresponding values of the capturing `group`. A set of optional regex `options` can be set.
+REGEXP_FULL_MATCH	string	regexp_full_match(string, regex)	BOOLEAN	Returns `true` if the entire `string` matches the `regex`. A set of optional regex `options` can be set.
+REGEXP_MATCHES	string	regexp_matches(string, regex)	BOOLEAN	Returns `true` if `string` contains the `regex`, `false` otherwise. A set of optional regex `options` can be set.
+REGEXP_REPLACE	string	regexp_replace(string, regex, replacement)	VARCHAR	If `string` contains the `regex`, replaces the matching part with `replacement`. A set of optional regex `options` can be set.
+REGEXP_SPLIT_TO_ARRAY	string	regexp_split_to_array(string, regex)	VARCHAR[]	Splits the `string` along the `regex`. A set of optional regex `options` can be set.
+REGEXP_SPLIT_TO_TABLE	other	regexp_split_to_table(text, pattern)		
+REGISTER_EXTERNAL_RESOURCE	table	register_external_resource(type, name, handle, uri, attached_db_type, deleter_function)		
+REGISTER_EXTERNAL_RESOURCE_TYPE	table	register_external_resource_type(name, kind, create_function, status_function, destroy_function, resolve_function, list_function)		
+REGR_AVGX	aggregate	regr_avgx(y, x)	DOUBLE	Returns the average of the independent variable for non-NULL pairs in a group, where x is the independent variable and y is the dependent variable.
+REGR_AVGY	aggregate	regr_avgy(y, x)	DOUBLE	Returns the average of the dependent variable for non-NULL pairs in a group, where x is the independent variable and y is the dependent variable.
+REGR_COUNT	aggregate	regr_count(y, x)	UINTEGER	Returns the number of non-NULL number pairs in a group.
+REGR_INTERCEPT	aggregate	regr_intercept(y, x)	DOUBLE	Returns the intercept of the univariate linear regression line for non-NULL pairs in a group.
+REGR_R2	aggregate	regr_r2(y, x)	DOUBLE	Returns the coefficient of determination for non-NULL pairs in a group.
+REGR_SLOPE	aggregate	regr_slope(y, x)	DOUBLE	Returns the slope of the linear regression line for non-NULL pairs in a group.
+REGR_SXX	aggregate	regr_sxx(y, x)	DOUBLE	
+REGR_SXY	aggregate	regr_sxy(y, x)	DOUBLE	Returns the population covariance of input values
+REGR_SYY	aggregate	regr_syy(y, x)	DOUBLE	
+REMAP_STRUCT	other	remap_struct(input, target_type, mapping, defaults)	ANY	Map a struct to another struct type, potentially re-ordering, renaming and casting members and filling in defaults for missing values
+REMOVE_GRAMMAR_EXTENSION	table	remove_grammar_extension(varchar)		
+REPEAT	array	repeat(blob, count)	BLOB	Repeats the `blob` `count` number of times.
+REPEAT_ROW	table	repeat_row(num_rows, ...)		
+REPLACE	string	replace(string, source, target)	VARCHAR	Replaces any occurrences of the `source` with `target` in `string`.
+REPLACE_TYPE	other	replace_type(param, type1, type2)	ANY	Casts all fields of type1 to type2
+RESERVOIR_QUANTILE	aggregate	reservoir_quantile(x, quantile, sample_size)	BIGINT[]	Gives the approximate quantile using reservoir sampling, the sample size is optional and uses 8192 as a default size.
+REVERSE	string	reverse(string)	VARCHAR	Reverses the `string`.
+RIGHT	string	right(string, count)	VARCHAR	Extract the right-most `count` characters.
+RIGHT_GRAPHEME	string	right_grapheme(string, count)	VARCHAR	Extracts the right-most `count` grapheme clusters.
+ROUND	numeric	round(x)	BIGINT	Rounds x to s decimal places
+ROUND_EVEN	numeric	round_even(x, precision)	BIGINT	Rounds x to s decimal places, rounding halfway cases to the nearest even digit
+ROUNDBANKERS	numeric	roundbankers(x, precision)	BIGINT	Rounds x to s decimal places, rounding halfway cases to the nearest even digit
+ROW	other	row(...)	TUPLE	Create an unnamed STRUCT (tuple) containing the argument values.
+ROW_NUMBER	window	row_number()	BIGINT	The row number in a window partition
+ROW_TO_JSON	json	row_to_json(...)	JSON	
+RPAD	string	rpad(string, count, character)	VARCHAR	Pads the `string` with the `character` on the right until it has `count` characters. Truncates the `string` on the right if it has more than `count` characters.
+RTRIM	string	rtrim(string)	VARCHAR	Removes any occurrences of any of the `characters` from the right side of the `string`. `characters` defaults to `space`.
+SECOND	datetime	second(ts)	BIGINT	Extract the second component from a date or timestamp
+SEM	aggregate	sem(x)	DOUBLE	Returns the standard error of the mean
+SEQ_SCAN	table	seq_scan()		
+SESSION_USER	other	session_user()		
+SET_BIT	other	set_bit(bitstring, index, new_value)	BIT	Sets the nth bit in bitstring to newvalue; the first (leftmost) bit is indexed 0. Returns a new bitstring
+SETSEED	numeric	setseed(seed)		Sets the seed to be used for the random function
+SETVAL	string	setval(sequence_name, value)	BIGINT	Set the value of the sequence to the specified value. If is_called is true, the sequence is called. If is_called is false, the sequence is not called.
+SHA1	string	sha1(blob)	VARCHAR	Returns a `VARCHAR` with the SHA-1 hash of the `blob`.
+SHA256	string	sha256(blob)	VARCHAR	Returns a `VARCHAR` with the SHA-256 hash of the `blob`.
+SHOBJ_DESCRIPTION	other	shobj_description(object_oid, catalog_name)		
+SHOW	table	PRAGMA show(table_name)		
+SHOW_DATABASES	table	PRAGMA show_databases()		
+SHOW_TABLES	table	PRAGMA show_tables()		
+SHOW_TABLES_EXPANDED	table	PRAGMA show_tables_expanded()		
+SIGN	numeric	sign(x)	TINYINT	Returns the sign of x as -1, 0 or 1
+SIGNBIT	numeric	signbit(x)	BOOLEAN	Returns whether the signbit is set or not
+SIN	numeric	sin(x)	DOUBLE	Computes the sin of x
+SINH	numeric	sinh(x)	DOUBLE	Computes the hyperbolic sin of x
+SKEWNESS	aggregate	skewness(x)	DOUBLE	Returns the skewness of all input values.
+SLEEP_MS	numeric	sleep_ms(milliseconds)		Sleeps for the specified number of milliseconds and returns NULL
+SNIFF_CSV	table	sniff_csv(path, sep, delim, separator, delimiter, null, date_format, timestamp_format, quote, new_line, escape, nullstr, columns, auto_type_candidates, header, auto_detect, sample_size, all_varchar, dateformat, timestampformat, normalize_names, compression, skip, max_line_size, maximum_line_size, ignore_errors, store_rejects, rejects_table, rejects_scan, rejects_limit, rejects_line_size_limit, force_not_null, buffer_size, decimal_separator, parallel, null_padding, allow_quoted_nulls, column_types, dtypes, types, names, column_names, comment, encoding, strict_mode, thousands, files_to_sniff, filename, hive_partitioning, union_by_name, hive_types, hive_types_autocast, schema, file_row_number, column_statistics, allow_empty, force_match)		
+SPLIT	string	split(string, separator)	VARCHAR[]	Splits the `string` along the `separator`.
+SPLIT_PART	other	split_part(string, delimiter, position)		
+SQRT	numeric	sqrt(x)	DOUBLE	Returns the square root of x
+ST_ASBINARY	other	st_asbinary(geom)	BLOB	Returns the Well-Known Binary (WKB) representation of the geometry
+ST_ASGEOJSON	json	st_asgeojson(geom)	JSON	
+ST_ASTEXT	other	st_astext(geom)	VARCHAR	Returns the Well-Known Text (WKT) representation of the geometry
+ST_ASWKB	other	st_aswkb(geom)	BLOB	Returns the Well-Known Binary (WKB) representation of the geometry
+ST_ASWKT	other	st_aswkt(geom)	VARCHAR	Returns the Well-Known Text (WKT) representation of the geometry
+ST_CRS	other	st_crs(geom)	VARCHAR	Returns the Coordinate Reference System (CRS) identifier of the geometry
+ST_GEOMFROMGEOJSON	json	st_geomfromgeojson(geojson)	GEOMETRY	
+ST_GEOMFROMWKB	other	st_geomfromwkb(wkb)	GEOMETRY	Creates a geometry from Well-Known Binary (WKB) representation
+ST_INTERSECTS_EXTENT	other	st_intersects_extent(geom1, geom2)	BOOLEAN	Returns true if the geometries bounding boxes intersect
+ST_SETCRS	other	st_setcrs(geom, crs)	GEOMETRY	Sets the Coordinate Reference System (CRS) identifier of the geometry
+STARTS_WITH	string	starts_with(string, search_string)	BOOLEAN	Returns `true` if `string` begins with `search_string`.
+STATS	other	stats(expression)	VARIANT	Returns a string with statistics about the expression. Expression can be a column, constant, or SQL expression
+STDDEV	aggregate	stddev(x)	DOUBLE	Returns the sample standard deviation
+STDDEV_POP	aggregate	stddev_pop(x)	DOUBLE	Returns the population standard deviation.
+STDDEV_SAMP	aggregate	stddev_samp(x)	DOUBLE	Returns the sample standard deviation
+STORAGE_INFO	table	PRAGMA storage_info(table_name)		
+STR_SPLIT	string	str_split(string, separator)	VARCHAR[]	Splits the `string` along the `separator`.
+STR_SPLIT_REGEX	string	str_split_regex(string, regex)	VARCHAR[]	Splits the `string` along the `regex`. A set of optional regex `options` can be set.
+STRFTIME	datetime	strftime(data, format)	VARCHAR	Converts a `date` to a string according to the format string.
+STRING_AGG	aggregate	string_agg(str)	VARCHAR	Concatenates the column string values with an optional separator.
+STRING_SPLIT	string	string_split(string, separator)	VARCHAR[]	Splits the `string` along the `separator`.
+STRING_SPLIT_REGEX	string	string_split_regex(string, regex)	VARCHAR[]	Splits the `string` along the `regex`. A set of optional regex `options` can be set.
+STRING_TO_ARRAY	string	string_to_array(string, separator)	VARCHAR[]	Splits the `string` along the `separator`.
+STRIP_ACCENTS	string	strip_accents(string)	VARCHAR	Strips accents from `string`.
+STRLEN	string	strlen(string)	BIGINT	Number of bytes in `string`.
+STRPOS	string	strpos(string, search_string)	BIGINT	Returns location of first occurrence of `search_string` in `string`, counting from 1. Returns 0 if no match found.
+STRPTIME	datetime	strptime(text, format-list)	TIMESTAMP	Converts the `string` text to timestamp applying the format strings in the list until one succeeds. Throws an error on failure. To return `NULL` on failure, use try_strptime.
+STRUCT_CONCAT	other	struct_concat(...)	STRUCT	Merge the multiple structs into a single STRUCT.
+STRUCT_CONTAINS	other	struct_contains(struct, entry)	BOOLEAN	Check if an unnamed STRUCT contains the value.
+STRUCT_EXTRACT	other	struct_extract(struct, entry)	ANY	Extract the named entry from the STRUCT.
+STRUCT_EXTRACT_AT	other	struct_extract_at(struct, index)	ANY	Extract the entry from the STRUCT by position (starts at 1!).
+STRUCT_HAS	other	struct_has(struct, entry)	BOOLEAN	Check if an unnamed STRUCT contains the value.
+STRUCT_INDEXOF	other	struct_indexof(struct, entry)	INTEGER	Get the position of the entry in an unnamed STRUCT, starting at 1.
+STRUCT_INSERT	other	struct_insert(struct, ...)	STRUCT	Adds field(s)/value(s) to an existing STRUCT with the argument values. The entry name(s) will be the bound variable name(s)
+STRUCT_KEYS	other	struct_keys(struct)	VARCHAR[]	Returns the field names of a STRUCT as a list
+STRUCT_PACK	other	struct_pack(...)	STRUCT	Create a STRUCT containing the argument values. The entry name will be the bound variable name.
+STRUCT_POSITION	other	struct_position(struct, entry)	INTEGER	Get the position of the entry in an unnamed STRUCT, starting at 1.
+STRUCT_UPDATE	other	struct_update(struct, ...)	STRUCT	Changes field(s)/value(s) to an existing STRUCT with the argument values. The entry name(s) will be the bound variable name(s)
+STRUCT_VALUES	other	struct_values(struct)	TUPLE	Returns the field values of a STRUCT as an UnnamedStruct
+SUBSTR	string	substr(string, start)	VARCHAR	Extracts substring starting from character `start` up to the end of the string. If optional argument `length` is set, extracts a substring of `length` characters instead. Note that a `start` value of `1` refers to the first character of the `string`.
+SUBSTRING	string	substring(string, start)	VARCHAR	Extracts substring starting from character `start` up to the end of the string. If optional argument `length` is set, extracts a substring of `length` characters instead. Note that a `start` value of `1` refers to the first character of the `string`.
+SUBSTRING_GRAPHEME	string	substring_grapheme(string, start)	VARCHAR	Extracts substring starting from grapheme clusters `start` up to the end of the string. If optional argument `length` is set, extracts a substring of `length` grapheme clusters instead. Note that a `start` value of `1` refers to the `first` character of the `string`.
+SUBTRACT	numeric	subtract(x)	BIGINT	
+SUFFIX	string	suffix(string, search_string)	BOOLEAN	Returns `true` if `string` ends with `search_string`.
+SUM	aggregate	sum(arg)	HUGEINT	Calculates the sum value for all tuples in arg.
+SUM_NO_OVERFLOW	aggregate	sum_no_overflow(arg)	HUGEINT	Internal only. Calculates the sum value for all tuples in arg without overflow checks.
+SUMKAHAN	aggregate	sumkahan(arg)	DOUBLE	Calculates the sum using a more accurate floating point summation (Kahan Sum).
+SUMMARY	table	summary(input)		
+SWITCH	other	switch(map)	V	Creates a switch statement similar to CASE WHEN/THEN
+TABLE_INFO	table	PRAGMA table_info(table_name)		
+TAN	numeric	tan(x)	DOUBLE	Computes the tan of x
+TANH	numeric	tanh(x)	DOUBLE	Computes the hyperbolic tan of x
+TIME_BUCKET	datetime	time_bucket(bucket_width, timestamp)	DATE	Truncate TIMESTAMPTZ by the specified interval bucket_width. Buckets are aligned relative to origin TIMESTAMPTZ. The origin defaults to 2000-01-03 00:00:00+00 for buckets that do not include a month or year interval, and to 2000-01-01 00:00:00+00 for month and year buckets
+TIMETZ_BYTE_COMPARABLE	datetime	timetz_byte_comparable(time_tz)	UBIGINT	Converts a TIME WITH TIME ZONE to an integer sort key
+TIMEZONE	datetime	timezone(ts)	BIGINT	Extract the timezone component from a date or timestamp
+TIMEZONE_HOUR	datetime	timezone_hour(ts)	BIGINT	Extract the timezone_hour component from a date or timestamp
+TIMEZONE_MINUTE	datetime	timezone_minute(ts)	BIGINT	Extract the timezone_minute component from a date or timestamp
+TO_AGGREGATE_STATE	other	to_aggregate_state(data, name, signature)	ANY	Converts a value into the aggregate state of the aggregate function with the given name and signature. The type of the value must exactly match the state layout of the aggregate function. An optional fourth argument supplies constant parameter values (e.g. string_agg's separator) as a list with one entry per argument, using NULL for arguments that are not bound to a constant.
+TO_BASE	string	to_base(number, radix, min_length)	VARCHAR	Converts `number` to a string in the given base `radix`, optionally padding with leading zeros to `min_length`.
+TO_BASE64	string	to_base64(blob)	VARCHAR	Converts a `blob` to a base64 encoded string.
+TO_BINARY	string	to_binary(string)	VARCHAR	Converts the `string` to binary representation.
+TO_CENTURIES	datetime	to_centuries(integer)	INTERVAL	Construct a century interval
+TO_DAYS	datetime	to_days(integer)	INTERVAL	Construct a day interval
+TO_DECADES	datetime	to_decades(integer)	INTERVAL	Construct a decade interval
+TO_HEX	string	to_hex(blob)	VARCHAR	Converts `blob` to `VARCHAR` using hexadecimal encoding.
+TO_HOURS	datetime	to_hours(integer)	INTERVAL	Construct a hour interval
+TO_JSON	json	to_json(...)	JSON	
+TO_MICROSECONDS	datetime	to_microseconds(integer)	INTERVAL	Construct a microsecond interval
+TO_MILLENNIA	datetime	to_millennia(integer)	INTERVAL	Construct a millennium interval
+TO_MILLISECONDS	datetime	to_milliseconds(double)	INTERVAL	Construct a millisecond interval
+TO_MINUTES	datetime	to_minutes(integer)	INTERVAL	Construct a minute interval
+TO_MONTHS	datetime	to_months(integer)	INTERVAL	Construct a month interval
+TO_QUARTERS	datetime	to_quarters(integer)	INTERVAL	Construct a quarter interval
+TO_SECONDS	datetime	to_seconds(double)	INTERVAL	Construct a second interval
+TO_TIMESTAMP	datetime	to_timestamp(sec)	TIMESTAMP WITH TIME ZONE	Converts secs since epoch to a timestamp with time zone
+TO_WEEKS	datetime	to_weeks(integer)	INTERVAL	Construct a week interval
+TO_YEARS	datetime	to_years(integer)	INTERVAL	Construct a year interval
+TODAY	datetime	today()	DATE	
+TRANSACTION_TIMESTAMP	datetime	transaction_timestamp()	TIMESTAMP WITH TIME ZONE	Returns the current timestamp
+TRANSLATE	string	translate(string, from, to)	VARCHAR	Replaces each character in `string` that matches a character in the `from` set with the corresponding character in the `to` set. If `from` is longer than `to`, occurrences of the extra characters in `from` are deleted.
+TRIM	string	trim(string)	VARCHAR	Removes any occurrences of any of the `characters` from either side of the `string`. `characters` defaults to `space`.
+TRUNC	numeric	trunc(x)	BIGINT	Truncates the number
+TRUNCATE_DUCKDB_LOGS	table	truncate_duckdb_logs()		
+TRY_STRPTIME	datetime	try_strptime(text, format)	TIMESTAMP	Converts the `string` text to timestamp according to the format string. Returns `NULL` on failure.
+TXID_CURRENT	other	txid_current()	UBIGINT	Returns the current transaction’s ID (a BIGINT). It will assign a new one if the current transaction does not have one already
+TYPEOF	other	typeof(expression)	VARCHAR	Returns the name of the data type of the result of the expression
+UCASE	string	ucase(string)	VARCHAR	Converts `string` to upper case.
+UNBIN	string	unbin(value)	BLOB	Converts a `value` from binary representation to a blob.
+UNHEX	string	unhex(value)	BLOB	Converts a `value` from hexadecimal representation to a blob.
+UNICODE	string	unicode(string)	INTEGER	Returns an `INTEGER` representing the `unicode` codepoint of the first character in the `string`.
+UNION_EXTRACT	other	union_extract(union, tag)	ANY	Extract the value with the named tags from the union. NULL if the tag is not currently selected
+UNION_TAG	other	union_tag(union)	ANY	Retrieve the currently selected tag of the union as an ENUM
+UNION_VALUE	other	union_value(...)	UNION	Create a single member UNION containing the argument value. The tag of the value will be the bound variable name
+UNNEST	table	unnest(list)		
+UNPIVOT_LIST	array	unpivot_list(...)	LIST	Identical to list_value, but generated as part of unpivot for better error messages.
+UPPER	string	upper(string)	VARCHAR	Converts `string` to upper case.
+URL_DECODE	string	url_decode(string)	VARCHAR	Decodes a URL from a representation using Percent-Encoding.
+URL_ENCODE	string	url_encode(string)	VARCHAR	Encodes a URL to a representation using Percent-Encoding.
+USER	other	user()		
+USER_AGENT	table	PRAGMA user_agent()		
+UUID	other	uuid()	UUID	Returns a random UUID v4 similar to this: eeccb8c5-9943-b2bb-bb5e-222f4e14b687
+UUID_EXTRACT_TIMESTAMP	datetime	uuid_extract_timestamp(uuid)	TIMESTAMP WITH TIME ZONE	Extract the timestamp for the given UUID v7.
+UUID_EXTRACT_VERSION	other	uuid_extract_version(uuid)	UINTEGER	Extract a version for the given UUID.
+UUIDV4	other	uuidv4()	UUID	Returns a random UUIDv4 similar to this: eeccb8c5-9943-b2bb-bb5e-222f4e14b687
+UUIDV7	other	uuidv7()	UUID	Returns a random UUID v7 similar to this: 019482e4-1441-7aad-8127-eec99573b0a0
+VAR_POP	aggregate	var_pop(x)	DOUBLE	Returns the population variance.
+VAR_SAMP	aggregate	var_samp(x)	DOUBLE	Returns the sample variance of all input values.
+VARIANCE	aggregate	variance(x)	DOUBLE	Returns the sample variance of all input values.
+VARIANT_ARRAY_LENGTH	other	variant_array_length(input_variant)	UBIGINT	
+VARIANT_BYTES_TO_VARIANT	other	variant_bytes_to_variant(blob)	VARIANT	
+VARIANT_COMPARATOR	other	variant_comparator(input_variant)	BLOB	Returns a binary sort key that orders `input_variant` according to the logical ordering of VARIANT values (used internally for comparison and ordering).
+VARIANT_CONTAINS	other	variant_contains(variant_haystack, variant_needle)	BOOLEAN	
+VARIANT_EXISTS	other	variant_exists(input_variant, path)	BOOLEAN[]	
+VARIANT_EXTRACT	other	variant_extract(input_variant, field)	VARIANT	
+VARIANT_EXTRACT_STRING	other	variant_extract_string(input_variant, path)	VARCHAR[]	
+VARIANT_GROUP_ARRAY	other	variant_group_array(x)		
+VARIANT_GROUP_OBJECT	aggregate	variant_group_object(key, value)	VARIANT	Returns a VARIANT object containing all key, value pairs in the aggregation.
+VARIANT_KEYS	other	variant_keys(input_variant)	VARCHAR[]	
+VARIANT_NORMALIZE	other	variant_normalize(input_variant)	VARIANT	Normalizes the `input_variant` to a canonical representation.
+VARIANT_TO_PARQUET_VARIANT	other	variant_to_parquet_variant(variant)	ANY	
+VARIANT_TYPE	other	variant_type(input_variant)	VARCHAR	
+VARIANT_TYPEOF	other	variant_typeof(input_variant)	VARCHAR	Returns the internal type of the `input_variant`.
+VECTOR_TYPE	other	vector_type(col)	VARCHAR	Returns the VectorType of a given column
+VERIFY_PARALLELISM	table	PRAGMA verify_parallelism()		
+VERSION	table	PRAGMA version()		Returns the currently active version of DuckDB in this format: v0.3.2
+VERTEX_EXTRACT	other	vertex_extract(geom, coordinate)	DOUBLE	Extracts the specified coordinate (X, Y, Z, M) from a point geometry
+WAVG	other	wavg(value, weight)		
+WEEK	datetime	week(ts)	BIGINT	Extract the week component from a date or timestamp
+WEEKDAY	datetime	weekday(ts)	BIGINT	Extract the weekday component from a date or timestamp
+WEEKOFYEAR	datetime	weekofyear(ts)	BIGINT	Extract the weekofyear component from a date or timestamp
+WEIGHTED_AVG	other	weighted_avg(value, weight)		
+WHICH_SECRET	table	which_secret(path, type)		
+WRITE_LOG	string	write_log(string, ...)	ANY	Writes to the logger
+XOR	numeric	xor(left, right)	BIGINT	Bitwise XOR
+YEAR	datetime	year(ts)	BIGINT	Extract the year component from a date or timestamp
+YEARWEEK	datetime	yearweek(ts)	BIGINT	Extract the yearweek component from a date or timestamp
