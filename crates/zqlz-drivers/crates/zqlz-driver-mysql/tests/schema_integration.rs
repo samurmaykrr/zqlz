@@ -1,8 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use uuid::Uuid;
 use zqlz_core::{
-    Connection, ConnectionConfig, DatabaseDriver, DatabaseObject, ForeignKeyAction, ObjectType,
+    Connection, ConnectionConfig, DatabaseDriver, DatabaseObject, ForeignKeyAction,
+    ObjectFormDdlRequest, ObjectFormMode, ObjectFormSpecRequest, ObjectFormValue, ObjectType,
+    ObjectsPanelObjectRef,
 };
 use zqlz_driver_mysql::MySqlDriver;
 
@@ -460,6 +463,21 @@ async fn live_mariadb_sequence_metadata_roundtrip() {
             .any(|kind| kind.id == "sequence")
     );
 
+    let listed = schema.list_sequences(None).await.expect("list sequences");
+    let sequence = listed
+        .iter()
+        .find(|sequence| sequence.name == sequence_name)
+        .expect("listed sequence");
+    assert_eq!(
+        (
+            sequence.start_value,
+            sequence.min_value,
+            sequence.max_value,
+            sequence.increment_by
+        ),
+        (10, 1, 9223372036854775806, 2)
+    );
+
     let sequence_rows = schema
         .list_objects_panel_data_for_kind(None, "sequence")
         .await
@@ -500,6 +518,126 @@ async fn live_mariadb_sequence_metadata_roundtrip() {
 /// prefix indexes, same-named foreign keys on sibling tables, cross-database
 /// references, CHECK names, subpartitions, routine parameters, quoted names,
 /// and bulk vs per-table agreement.
+/// Opening an event's Edit form and saving it must change only what was edited.
+async fn check_event_edit_form(connection: Arc<dyn Connection>) {
+    let name = format!("zqlz_it_{}_event", Uuid::new_v4().simple());
+    let schema = connection
+        .as_schema_introspection()
+        .expect("schema introspection");
+    let database = connection
+        .query("SELECT DATABASE()", &[])
+        .await
+        .expect("current database")
+        .rows[0]
+        .get(0)
+        .and_then(|value| value.as_str().map(str::to_string))
+        .expect("database name");
+    let stored = async || {
+        let result = connection
+            .query(
+                &format!(
+                    "SELECT CONCAT_WS('|', STATUS, ON_COMPLETION, IFNULL(INTERVAL_VALUE, ''),
+                        IFNULL(INTERVAL_FIELD, ''), IFNULL(EXECUTE_AT, ''), IFNULL(STARTS, ''),
+                        IFNULL(ENDS, ''), EVENT_DEFINITION, EVENT_COMMENT)
+                     FROM information_schema.EVENTS WHERE EVENT_NAME = '{name}'"
+                ),
+                &[],
+            )
+            .await
+            .expect("stored event");
+        result.rows[0]
+            .get(0)
+            .map(ToString::to_string)
+            .expect("one column")
+    };
+    let object_ref =
+        ObjectsPanelObjectRef::new("event", &name).with_schema_option(Some(database.clone()));
+
+    for definition in [
+        "ON SCHEDULE EVERY 1 DAY STARTS '2035-01-01 00:00:00' ENDS '2036-01-01 00:00:00'
+         ON COMPLETION PRESERVE DISABLE COMMENT 'every ''night''' DO SET @zqlz_event = 'a;b'",
+        "ON SCHEDULE EVERY '1:30' HOUR_MINUTE STARTS '2035-01-01 00:00:00'
+         DO BEGIN SET @zqlz_event = 1; SET @zqlz_event = 2; END",
+        "ON SCHEDULE AT '2035-01-01 00:00:00' COMMENT 'once' DO SET @zqlz_event = 1",
+    ] {
+        execute(
+            &connection,
+            format!("CREATE EVENT {} {definition}", quote_identifier(&name)),
+        )
+        .await;
+        let before = stored().await;
+
+        let spec = schema
+            .object_form_spec(&ObjectFormSpecRequest {
+                kind_id: "event".to_string(),
+                mode: ObjectFormMode::Edit,
+                object_ref: Some(object_ref.clone()),
+            })
+            .await
+            .expect("event form")
+            .expect("events have an edit form");
+        let opened: BTreeMap<String, ObjectFormValue> = spec
+            .sections
+            .iter()
+            .flat_map(|section| &section.fields)
+            .map(|field| (field.id.clone(), field.default_value.clone()))
+            .collect();
+        for required in ["schedule", "body"] {
+            assert_ne!(
+                opened[required].as_string().unwrap_or_default(),
+                "",
+                "the form opens with the event's {required}"
+            );
+        }
+
+        let save = async |values: &BTreeMap<String, ObjectFormValue>| {
+            let statements = schema
+                .generate_object_form_ddl(&ObjectFormDdlRequest {
+                    kind_id: "event".to_string(),
+                    mode: ObjectFormMode::Edit,
+                    object_ref: Some(object_ref.clone()),
+                    values: values.clone(),
+                })
+                .await
+                .expect("event ddl");
+            for statement in statements {
+                execute(&connection, statement).await;
+            }
+        };
+        save(&opened).await;
+        assert_eq!(stored().await, before, "saving an untouched form");
+
+        let mut cleared = opened.clone();
+        cleared.insert(
+            "comment".to_string(),
+            ObjectFormValue::String(String::new()),
+        );
+        save(&cleared).await;
+        let after = stored().await;
+        assert!(after.ends_with('|'), "the comment is cleared: {after}");
+
+        execute(
+            &connection,
+            format!("DROP EVENT {}", quote_identifier(&name)),
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn live_mysql_event_edit_form_keeps_the_event() {
+    if let Some(connection) = connect("mysql", "ZQLZ_MYSQL", 3306).await {
+        check_event_edit_form(connection).await;
+    }
+}
+
+#[tokio::test]
+async fn live_mariadb_event_edit_form_keeps_the_event() {
+    if let Some(connection) = connect("mariadb", "ZQLZ_MARIADB", 3306).await {
+        check_event_edit_form(connection).await;
+    }
+}
+
 #[tokio::test]
 async fn live_mysql_catalog_edge_cases() {
     let Some(connection) = connect("mysql", "ZQLZ_MYSQL", 3306).await else {

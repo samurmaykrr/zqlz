@@ -1,6 +1,7 @@
 //! PostgreSQL schema introspection implementation
 
 mod catalog;
+mod ddl_queries;
 mod introspection;
 mod object_forms;
 mod objects_panel;

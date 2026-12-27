@@ -2,11 +2,22 @@
 //! decoding) shared by the `SchemaIntrospection` object-form methods.
 
 use zqlz_core::{
-    Connection, ObjectFormField, ObjectFormFieldKind, ObjectFormMode, ObjectFormSection,
-    ObjectFormSpec, ObjectFormValue, ObjectsPanelObjectRef, Result, TypeKind, ZqlzError,
+    Connection, ObjectFormDdlRequest, ObjectFormField, ObjectFormFieldKind, ObjectFormMode,
+    ObjectFormSection, ObjectFormSpec, ObjectFormValue, ObjectsPanelObjectRef, Result, TypeKind,
+    ZqlzError,
 };
 
 use crate::PostgresConnection;
+
+/// What a domain form is filled in with.
+#[derive(Default)]
+pub(crate) struct DomainFormValues {
+    pub base_type: Option<String>,
+    pub not_null: bool,
+    pub default_value: Option<String>,
+    pub check_expression: Option<String>,
+    pub comment: Option<String>,
+}
 
 impl PostgresConnection {
     pub(crate) fn postgres_type_kind_id(type_kind: TypeKind) -> &'static str {
@@ -163,6 +174,75 @@ impl PostgresConnection {
             .collect())
     }
 
+    /// Comment of the type `object_ref` names.
+    pub(crate) async fn type_comment(
+        &self,
+        object_ref: Option<&ObjectsPanelObjectRef>,
+    ) -> Result<Option<String>> {
+        let Some(object_ref) = object_ref else {
+            return Ok(None);
+        };
+        let schema = object_ref.schema.as_deref().unwrap_or("public");
+        let result = self
+            .catalog_query(
+                "SELECT pg_catalog.obj_description(t.oid, 'pg_type')
+                 FROM pg_catalog.pg_type t
+                 JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+                 WHERE n.nspname = $1 AND t.typname = $2",
+                &[
+                    zqlz_core::Value::String(schema.to_string()),
+                    zqlz_core::Value::String(object_ref.name.clone()),
+                ],
+            )
+            .await?;
+        Ok(result
+            .rows
+            .first()
+            .and_then(|row| row.get(0))
+            .and_then(|value| value.as_str())
+            .map(str::to_string))
+    }
+
+    /// Statement that stores the submitted comment when it differs from the current one; an empty
+    /// one removes it.
+    pub(crate) async fn type_comment_change(
+        &self,
+        keyword: &str,
+        qualified_name: &str,
+        request: &ObjectFormDdlRequest,
+    ) -> Result<Option<String>> {
+        if !request.values.contains_key("comment") {
+            return Ok(None);
+        }
+        let comment = Self::object_form_string(&request.values, "comment");
+        let current = self.type_comment(request.object_ref.as_ref()).await?;
+        if comment == current.as_deref().unwrap_or_default().trim() {
+            return Ok(None);
+        }
+        let comment = if comment.is_empty() {
+            "NULL".to_string()
+        } else {
+            Self::quote_literal(comment)
+        };
+        Ok(Some(format!(
+            "COMMENT ON {keyword} {qualified_name} IS {comment};"
+        )))
+    }
+
+    /// A schema field that can only be chosen for a new object.
+    fn schema_form_field(mode: ObjectFormMode, schema: Option<String>) -> ObjectFormField {
+        let field = ObjectFormField::new("schema", "Schema", ObjectFormFieldKind::Text)
+            .placeholder("public")
+            .default_value(ObjectFormValue::String(
+                schema.unwrap_or_else(|| "public".to_string()),
+            ));
+        if matches!(mode, ObjectFormMode::Create) {
+            field
+        } else {
+            field.read_only()
+        }
+    }
+
     /// A `$tag$` that does not occur in `body`, so the body cannot end the quote.
     pub(crate) fn dollar_quote_tag(body: &str) -> String {
         let mut tag = "$$".to_string();
@@ -179,6 +259,7 @@ impl PostgresConnection {
         schema: Option<String>,
         name: Option<String>,
         labels: Vec<String>,
+        comment: Option<String>,
     ) -> ObjectFormSpec {
         let title = match mode {
             ObjectFormMode::Create => "New Enum",
@@ -196,17 +277,14 @@ impl PostgresConnection {
         };
 
         ObjectFormSpec::new("enum", mode, title).sections(vec![ObjectFormSection::new(vec![
-            ObjectFormField::new("schema", "Schema", ObjectFormFieldKind::Text)
-                .placeholder("public")
-                .default_value(ObjectFormValue::String(
-                    schema.unwrap_or_else(|| "public".to_string()),
-                )),
+            Self::schema_form_field(mode, schema),
             name_field,
             ObjectFormField::new("labels", "Labels", ObjectFormFieldKind::StringList)
                 .required()
                 .help_text("One enum label per line")
                 .default_value(ObjectFormValue::StringList(labels)),
-            ObjectFormField::new("comment", "Comment", ObjectFormFieldKind::TextArea),
+            ObjectFormField::new("comment", "Comment", ObjectFormFieldKind::TextArea)
+                .default_value(ObjectFormValue::String(comment.unwrap_or_default())),
         ])])
     }
 
@@ -214,10 +292,7 @@ impl PostgresConnection {
         mode: ObjectFormMode,
         schema: Option<String>,
         name: Option<String>,
-        base_type: Option<String>,
-        not_null: bool,
-        default_value: Option<String>,
-        check_expression: Option<String>,
+        values: DomainFormValues,
     ) -> ObjectFormSpec {
         let title = match mode {
             ObjectFormMode::Create => "New Domain",
@@ -234,27 +309,37 @@ impl PostgresConnection {
             name_field.read_only()
         };
 
-        ObjectFormSpec::new("domain", mode, title).sections(vec![ObjectFormSection::new(vec![
-            ObjectFormField::new("schema", "Schema", ObjectFormFieldKind::Text)
-                .placeholder("public")
-                .default_value(ObjectFormValue::String(
-                    schema.unwrap_or_else(|| "public".to_string()),
-                )),
-            name_field,
+        let base_type_field =
             ObjectFormField::new("base_type", "Base Type", ObjectFormFieldKind::Text)
                 .required()
                 .placeholder("text")
-                .default_value(ObjectFormValue::String(base_type.unwrap_or_default())),
+                .default_value(ObjectFormValue::String(
+                    values.base_type.unwrap_or_default(),
+                ));
+        // PostgreSQL has no statement that changes a domain's base type.
+        let base_type_field = if matches!(mode, ObjectFormMode::Create) {
+            base_type_field
+        } else {
+            base_type_field.read_only()
+        };
+
+        ObjectFormSpec::new("domain", mode, title).sections(vec![ObjectFormSection::new(vec![
+            Self::schema_form_field(mode, schema),
+            name_field,
+            base_type_field,
             ObjectFormField::new("not_null", "Not Null", ObjectFormFieldKind::Checkbox)
-                .default_value(ObjectFormValue::Bool(not_null)),
+                .default_value(ObjectFormValue::Bool(values.not_null)),
             ObjectFormField::new("default", "Default", ObjectFormFieldKind::SqlExpression)
-                .default_value(ObjectFormValue::String(default_value.unwrap_or_default())),
+                .default_value(ObjectFormValue::String(
+                    values.default_value.unwrap_or_default(),
+                )),
             ObjectFormField::new("check", "Check", ObjectFormFieldKind::SqlExpression)
                 .placeholder("VALUE <> ''")
                 .default_value(ObjectFormValue::String(
-                    check_expression.unwrap_or_default(),
+                    values.check_expression.unwrap_or_default(),
                 )),
-            ObjectFormField::new("comment", "Comment", ObjectFormFieldKind::TextArea),
+            ObjectFormField::new("comment", "Comment", ObjectFormFieldKind::TextArea)
+                .default_value(ObjectFormValue::String(values.comment.unwrap_or_default())),
         ])])
     }
 
@@ -270,11 +355,7 @@ impl PostgresConnection {
         };
 
         ObjectFormSpec::new("procedure", mode, title).sections(vec![ObjectFormSection::new(vec![
-            ObjectFormField::new("schema", "Schema", ObjectFormFieldKind::Text)
-                .placeholder("public")
-                .default_value(ObjectFormValue::String(
-                    schema.unwrap_or_else(|| "public".to_string()),
-                )),
+            Self::schema_form_field(mode, schema),
             ObjectFormField::new("name", "Name", ObjectFormFieldKind::Text)
                 .required()
                 .default_value(ObjectFormValue::String(name.unwrap_or_default())),

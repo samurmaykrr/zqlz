@@ -494,31 +494,35 @@ impl SchemaIntrospection for MySqlConnection {
         Ok(result
             .rows
             .iter()
-            .map(|row| SequenceInfo {
-                schema: row
-                    .get(0)
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string),
-                name: row
-                    .get(1)
-                    .and_then(|value| value.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                data_type: row
-                    .get(2)
-                    .and_then(|value| value.as_str())
-                    .unwrap_or("bigint")
-                    .to_string(),
-                start_value: row.get(3).and_then(|value| value.as_i64()).unwrap_or(1),
-                min_value: row.get(4).and_then(|value| value.as_i64()).unwrap_or(1),
-                max_value: row
-                    .get(5)
-                    .and_then(|value| value.as_i64())
-                    .unwrap_or(i64::MAX),
-                increment_by: row.get(6).and_then(|value| value.as_i64()).unwrap_or(1),
-                current_value: None,
-                owner: None,
-                comment: None,
+            .map(|row| {
+                // MariaDB types these `decimal`, all but the increment.
+                let number = |index: usize| {
+                    row.get(index)
+                        .and_then(|value| value.to_string().parse::<i64>().ok())
+                };
+                SequenceInfo {
+                    schema: row
+                        .get(0)
+                        .and_then(|value| value.as_str())
+                        .map(str::to_string),
+                    name: row
+                        .get(1)
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    data_type: row
+                        .get(2)
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("bigint")
+                        .to_string(),
+                    start_value: number(3).unwrap_or(1),
+                    min_value: number(4).unwrap_or(1),
+                    max_value: number(5).unwrap_or(i64::MAX),
+                    increment_by: number(6).unwrap_or(1),
+                    current_value: None,
+                    owner: None,
+                    comment: None,
+                }
             })
             .collect())
     }
@@ -786,12 +790,10 @@ impl SchemaIntrospection for MySqlConnection {
                 ]),
             )),
             ("event", ObjectFormMode::Create | ObjectFormMode::Edit | ObjectFormMode::Drop) => {
-                // Edit writes ENABLE/DISABLE and ON COMPLETION back, so the
-                // form has to start from what the event is now.
-                let (enabled, preserve) = if matches!(request.mode, ObjectFormMode::Edit) {
-                    self.mysql_event_state(&schema, &name).await?
+                let state = if matches!(request.mode, ObjectFormMode::Edit) {
+                    self.mysql_event_form_state(&schema, &name).await?
                 } else {
-                    (true, false)
+                    MySqlEventFormState::creation_defaults()
                 };
                 Ok(Some(
                     ObjectFormSpec::new("event", request.mode, "Event").sections(vec![
@@ -803,31 +805,34 @@ impl SchemaIntrospection for MySqlConnection {
                                 .default_value(ObjectFormValue::String(name)),
                             ObjectFormField::new("schedule", "Schedule", ObjectFormFieldKind::Text)
                                 .required()
-                                .placeholder("EVERY 1 DAY"),
+                                .placeholder("EVERY 1 DAY")
+                                .default_value(ObjectFormValue::String(state.schedule)),
                             ObjectFormField::new(
                                 "enabled",
                                 "Enabled",
                                 ObjectFormFieldKind::Checkbox,
                             )
-                            .default_value(ObjectFormValue::Bool(enabled)),
+                            .default_value(ObjectFormValue::Bool(state.enabled)),
                             ObjectFormField::new(
                                 "preserve",
                                 "Preserve On Completion",
                                 ObjectFormFieldKind::Checkbox,
                             )
-                            .default_value(ObjectFormValue::Bool(preserve)),
+                            .default_value(ObjectFormValue::Bool(state.preserve)),
                             ObjectFormField::new(
                                 "body",
                                 "Body",
                                 ObjectFormFieldKind::SqlExpression,
                             )
                             .required()
-                            .placeholder("DO UPDATE metrics SET value = value + 1"),
+                            .placeholder("DO UPDATE metrics SET value = value + 1")
+                            .default_value(ObjectFormValue::String(state.body)),
                             ObjectFormField::new(
                                 "comment",
                                 "Comment",
                                 ObjectFormFieldKind::TextArea,
-                            ),
+                            )
+                            .default_value(ObjectFormValue::String(state.comment)),
                         ]),
                     ]),
                 ))
@@ -1078,7 +1083,7 @@ impl SchemaIntrospection for MySqlConnection {
                     "\nDISABLE"
                 });
                 let comment = mysql_object_form_string(&request.values, "comment");
-                if !comment.is_empty() {
+                if request.values.contains_key("comment") {
                     sql.push_str(&format!("\nCOMMENT {}", mysql_quote_literal(comment)));
                 }
                 if !body.is_empty() {
@@ -1269,14 +1274,16 @@ impl SchemaIntrospection for MySqlConnection {
 /// What the MySQL event Edit form has to start from.
 ///
 /// `ALTER EVENT` rewrites every clause the form submits, so a field the form
-/// leaves blank is a field the statement erases: the schedule and the body have
-/// to be seeded from the stored event, not left for the user to retype.
+/// leaves blank is a field the statement erases: all of them have to be seeded
+/// from the stored event, not left for the user to retype.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MySqlEventFormState {
     pub(crate) enabled: bool,
     pub(crate) preserve: bool,
     pub(crate) schedule: String,
+    /// The whole `DO ...` clause, as the form submits it.
     pub(crate) body: String,
+    pub(crate) comment: String,
 }
 
 impl MySqlEventFormState {
@@ -1286,6 +1293,7 @@ impl MySqlEventFormState {
             preserve: false,
             schedule: String::new(),
             body: String::new(),
+            comment: String::new(),
         }
     }
 }
@@ -1311,7 +1319,7 @@ impl MySqlConnection {
         let result = self
             .query(
                 "SELECT STATUS, ON_COMPLETION, INTERVAL_VALUE, INTERVAL_FIELD, EXECUTE_AT,
-                        STARTS, ENDS, EVENT_DEFINITION
+                        STARTS, ENDS, EVENT_DEFINITION, EVENT_COMMENT
                  FROM information_schema.EVENTS
                  WHERE EVENT_SCHEMA = ? AND EVENT_NAME = ?",
                 &[
@@ -1347,7 +1355,10 @@ impl MySqlConnection {
             enabled: status.eq_ignore_ascii_case("ENABLED"),
             preserve: on_completion.eq_ignore_ascii_case("PRESERVE"),
             schedule,
-            body: mysql_text(row.get(7)).unwrap_or_default(),
+            body: mysql_text(row.get(7))
+                .map(|definition| format!("DO {definition}"))
+                .unwrap_or_default(),
+            comment: mysql_text(row.get(8)).unwrap_or_default(),
         })
     }
 }
