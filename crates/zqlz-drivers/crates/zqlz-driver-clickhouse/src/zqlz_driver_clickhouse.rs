@@ -1,16 +1,21 @@
 //! ClickHouse driver for ZQLZ Database IDE
 //!
-//! ClickHouse is a column-oriented database management system for online
-//! analytical processing (OLAP). It is designed for high-performance
-//! analytics on large datasets.
+//! ClickHouse is a column-oriented database management system for online analytical processing.
+//! The driver talks to its HTTP interface, which every version and hosted service has.
 
+mod catalog;
+mod client;
+mod connection;
+mod dialect;
 mod driver;
-#[cfg(test)]
-mod driver_tests;
 mod explain;
+mod forms;
+mod panel;
 mod schema;
-#[cfg(test)]
-mod schema_tests;
+mod sql;
+mod types;
 
-pub use driver::*;
+pub use connection::ClickHouseConnection;
+pub use dialect::clickhouse_dialect;
+pub use driver::ClickHouseDriver;
 pub use explain::parse_clickhouse_explain_result;

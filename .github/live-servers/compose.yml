@@ -82,7 +82,9 @@ services:
     image: clickhouse/clickhouse-server:25.8
     environment:
       CLICKHOUSE_PASSWORD: zqlz
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     ports: ["127.0.0.1:58123:8123"]
+    volumes: ["./clickhouse.xml:/etc/clickhouse-server/users.d/zqlz.xml:ro"]
     healthcheck:
       <<: *health
       test: ["CMD", "clickhouse-client", "--password", "zqlz", "--query", "SELECT 1"]

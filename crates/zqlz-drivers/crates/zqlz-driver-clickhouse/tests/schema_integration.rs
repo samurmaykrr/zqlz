@@ -14,7 +14,8 @@ fn test_config() -> ConnectionConfig {
         .and_then(|port| port.parse().ok())
         .unwrap_or(8123);
     config.database = Some("default".to_string());
-    config.username = Some("default".to_string());
+    config.username =
+        Some(std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".to_string()));
     config.password = std::env::var("CLICKHOUSE_PASSWORD").ok();
     config
 }
@@ -126,9 +127,10 @@ async fn test_introspect_user_table() {
     assert_eq!(table_details.info.name, table_name);
     assert_eq!(table_details.columns.len(), 4);
 
-    // Verify primary key
-    let pk = table_details.primary_key.expect("Should have primary key");
-    assert!(pk.columns.contains(&"id".to_string()));
+    // The key of a MergeTree table sorts its rows. Several rows can share it, so nothing may
+    // use it to find one row.
+    assert!(table_details.primary_key.is_none());
+    assert!(table_details.columns[0].is_primary_key);
 
     // Cleanup
     conn.execute(&format!("DROP TABLE IF EXISTS {}", table_name), &[])
