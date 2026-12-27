@@ -20,7 +20,7 @@ pub(super) struct Endpoint {
     pub(super) connection_string: String,
     pub(super) tls_connector: Option<tokio_native_tls::TlsConnector>,
     pub(super) ssh_tunnel: Option<RedisSshTunnel>,
-    pub(super) forward_errors: crate::ssh::ForwardErrorRecord,
+    pub(super) forward_errors: zqlz_ssh_tunnel::ForwardErrorRecord,
 }
 
 pub(super) fn endpoint(config: &ConnectionConfig) -> Result<Endpoint> {

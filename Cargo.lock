@@ -6272,7 +6272,6 @@ dependencies = [
  "p12",
  "pem",
  "serde_json",
- "ssh2",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -6281,13 +6280,13 @@ dependencies = [
  "zqlz-analyzer",
  "zqlz-core",
  "zqlz-schema-engine",
+ "zqlz-ssh-tunnel",
 ]
 
 [[package]]
 name = "zqlz-driver-postgres"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "bytes",
  "chrono",
@@ -6296,8 +6295,6 @@ dependencies = [
  "postgres-native-tls",
  "postgres-types",
  "serde_json",
- "ssh2",
- "thiserror 2.0.18",
  "tokio",
  "tokio-postgres",
  "tracing",
@@ -6305,19 +6302,17 @@ dependencies = [
  "zqlz-analyzer",
  "zqlz-core",
  "zqlz-schema-engine",
+ "zqlz-ssh-tunnel",
 ]
 
 [[package]]
 name = "zqlz-driver-redis"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "redis",
  "serde",
  "serde_json",
- "ssh2",
- "thiserror 2.0.18",
  "tokio",
  "tokio-native-tls",
  "toml",
@@ -6325,6 +6320,7 @@ dependencies = [
  "url",
  "uuid",
  "zqlz-core",
+ "zqlz-ssh-tunnel",
 ]
 
 [[package]]
@@ -6418,6 +6414,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "zqlz-core",
+]
+
+[[package]]
+name = "zqlz-ssh-tunnel"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ssh2",
+ "thiserror 2.0.18",
+ "tracing",
  "zqlz-core",
 ]
 

@@ -1,0 +1,21 @@
+[package]
+name = "zqlz-ssh-tunnel"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+description = "SSH tunnels shared by the ZQLZ database drivers"
+
+[lib]
+path = "src/zqlz_ssh_tunnel.rs"
+
+[dependencies]
+zqlz-core.workspace = true
+anyhow.workspace = true
+ssh2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

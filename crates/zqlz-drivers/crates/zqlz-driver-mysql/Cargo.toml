@@ -12,6 +12,7 @@ path = "src/zqlz_driver_mysql.rs"
 
 [dependencies]
 zqlz-core.workspace = true
+zqlz-ssh-tunnel.workspace = true
 zqlz-schema-engine.workspace = true
 zqlz-analyzer.workspace = true
 async-trait.workspace = true
@@ -27,9 +28,6 @@ bytes.workspace = true
 futures.workspace = true
 p12.workspace = true
 pem.workspace = true
-
-# SSH/Security
-ssh2.workspace = true
 
 [target.'cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))'.dependencies]
 openssl = "0.10"

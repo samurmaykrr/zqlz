@@ -1,4 +1,4 @@
-//! Tests for PostgreSQL SSH Tunnel Support
+//! Tests for the shared SSH tunnel, merged from the PostgreSQL, MySQL and Redis drivers
 
 use super::*;
 use std::path::PathBuf;
@@ -9,7 +9,7 @@ fn test_ssh_tunnel_creation_fails_invalid_host() {
     let config = SshTunnelConfig::with_password("invalid.nonexistent.host.xyz", "user", "password")
         .timeout(1);
 
-    let result = PostgresSshTunnel::new(&config, "localhost", 5432);
+    let result = SshTunnel::new(&config, "localhost", 5432);
 
     assert!(result.is_err());
     let err = result.unwrap_err();
@@ -38,7 +38,7 @@ fn test_ssh_tunnel_creation_fails_empty_host() {
         keepalive_seconds: 0,
     };
 
-    let result = PostgresSshTunnel::new(&config, "localhost", 5432);
+    let result = SshTunnel::new(&config, "localhost", 5432);
 
     assert!(result.is_err());
     let err_string = result.unwrap_err().to_string();
@@ -61,7 +61,7 @@ fn test_ssh_tunnel_creation_fails_invalid_port() {
         keepalive_seconds: 0,
     };
 
-    let result = PostgresSshTunnel::new(&config, "localhost", 5432);
+    let result = SshTunnel::new(&config, "localhost", 5432);
 
     assert!(result.is_err());
     let err_string = result.unwrap_err().to_string();
@@ -168,7 +168,7 @@ fn test_local_connection_string_format() {
 #[test]
 fn test_ssh_tunnel_config_validation_in_new() {
     let config = SshTunnelConfig::with_password("host.example.com", "", "password");
-    let result = PostgresSshTunnel::new(&config, "localhost", 5432);
+    let result = SshTunnel::new(&config, "localhost", 5432);
 
     assert!(result.is_err());
     let err_string = result.unwrap_err().to_string();
@@ -227,22 +227,236 @@ fn test_ssh_tunnel_config_builder_pattern() {
 }
 
 #[test]
-fn test_postgres_ssh_tunnel_debug_impl() {
-    // We can't create a real tunnel without a server,
-    // but we can test that the Debug impl doesn't panic
-    // by verifying the format strings are correct
-    let port = 12345;
-    let host = "db.example.com";
-    let remote_port = 5432;
+fn test_ssh_tunnel_debug_impl() {
+    let tunnel = SshTunnel {
+        local_port: 12345,
+        remote_host: "db.example.com".to_string(),
+        remote_port: 5432,
+        is_running: Arc::new(AtomicBool::new(true)),
+        forward_thread: None,
+        forward_errors: ForwardErrorRecord::default(),
+    };
 
-    let debug_str = format!(
-        "PostgresSshTunnel {{ local_port: {}, remote_host: {:?}, remote_port: {}, is_running: true, .. }}",
-        port, host, remote_port
+    assert_eq!(
+        format!("{:?}", tunnel),
+        "SshTunnel { local_port: 12345, remote_host: \"db.example.com\", remote_port: 5432, is_running: true, .. }"
+    );
+}
+
+#[test]
+fn test_mysql_ssh_tunnel_error_display() {
+    let err = SshTunnelError::ConnectionFailed {
+        host: "bastion.example.com".to_string(),
+        port: 22,
+        source: std::io::Error::new(std::io::ErrorKind::TimedOut, "connection timed out"),
+    };
+    assert!(err.to_string().contains("bastion.example.com"));
+    assert!(err.to_string().contains("22"));
+
+    let err = SshTunnelError::HandshakeFailed("protocol error".to_string());
+    assert!(err.to_string().contains("handshake failed"));
+
+    let err = SshTunnelError::AuthenticationFailed("bad password".to_string());
+    assert!(err.to_string().contains("authentication failed"));
+
+    let err = SshTunnelError::PortForwardingFailed("channel error".to_string());
+    assert!(err.to_string().contains("port forwarding"));
+
+    let err = SshTunnelError::AgentNotAvailable("no agent".to_string());
+    assert!(err.to_string().contains("agent"));
+
+    let err = SshTunnelError::PrivateKeyNotFound {
+        path: "/path/to/key".to_string(),
+    };
+    assert!(err.to_string().contains("/path/to/key"));
+
+    let err = SshTunnelError::InvalidPrivateKey("bad format".to_string());
+    assert!(err.to_string().contains("Invalid private key"));
+
+    let err = SshTunnelError::TunnelClosed;
+    assert!(err.to_string().contains("closed"));
+}
+
+#[test]
+fn test_ssh_config_validation_required_for_tunnel() {
+    // Create an invalid config (empty host)
+    let config = SshTunnelConfig::with_password("", "user", "password");
+
+    // new() should fail validation
+    let result = SshTunnel::new(&config, "mysql.internal", 3306);
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_ssh_tunnel_new_fails_with_invalid_host() {
+    let config =
+        SshTunnelConfig::with_password("nonexistent.invalid.host.test", "user", "password");
+
+    let result = SshTunnel::new(&config, "mysql.internal", 3306);
+    assert!(result.is_err());
+
+    let err = result.unwrap_err();
+    let err_str = err.to_string().to_lowercase();
+    // Should be a connection error or address parsing error
+    assert!(
+        err_str.contains("connect")
+            || err_str.contains("connection")
+            || err_str.contains("dns")
+            || err_str.contains("resolution")
+            || err_str.contains("failed")
+            || err_str.contains("address")
+            || err_str.contains("invalid"),
+        "Expected connection error but got: {}",
+        err
+    );
+}
+
+#[test]
+fn test_authenticate_fails_with_nonexistent_key_file() {
+    let mut session = Session::new().unwrap();
+
+    let auth = SshAuthMethod::PrivateKey {
+        path: PathBuf::from("/nonexistent/path/to/key"),
+        passphrase: None,
+    };
+
+    let result = authenticate(&mut session, "user", &auth);
+    assert!(result.is_err());
+
+    let err = result.unwrap_err();
+    assert!(
+        err.to_string().contains("not found") || err.to_string().contains("Private key"),
+        "Error should mention missing key file: {}",
+        err
+    );
+}
+
+#[test]
+fn test_mysql_url_generation() {
+    // We can't create a real tunnel without SSH server, but we can test
+    // the URL generation logic by simulating the fields
+    struct MockTunnel {
+        local_port: u16,
+    }
+
+    impl MockTunnel {
+        fn mysql_url(&self, user: &str, password: &str, database: &str) -> String {
+            format!(
+                "mysql://{}:{}@127.0.0.1:{}/{}",
+                user, password, self.local_port, database
+            )
+        }
+
+        fn mysql_url_template(&self, database: &str) -> String {
+            format!("mysql://127.0.0.1:{}/{}", self.local_port, database)
+        }
+    }
+
+    let mock = MockTunnel { local_port: 12345 };
+
+    assert_eq!(
+        mock.mysql_url("root", "secret", "mydb"),
+        "mysql://root:secret@127.0.0.1:12345/mydb"
     );
 
-    assert!(debug_str.contains("12345"));
-    assert!(debug_str.contains("db.example.com"));
-    assert!(debug_str.contains("5432"));
+    assert_eq!(
+        mock.mysql_url_template("mydb"),
+        "mysql://127.0.0.1:12345/mydb"
+    );
+}
+
+#[test]
+fn test_mysql_url_with_special_characters() {
+    struct MockTunnel {
+        local_port: u16,
+    }
+
+    impl MockTunnel {
+        fn mysql_url(&self, user: &str, password: &str, database: &str) -> String {
+            format!(
+                "mysql://{}:{}@127.0.0.1:{}/{}",
+                user, password, self.local_port, database
+            )
+        }
+    }
+
+    let mock = MockTunnel { local_port: 54321 };
+
+    // Note: In production, passwords with special chars should be URL-encoded
+    // This test documents current behavior
+    let url = mock.mysql_url("admin", "p@ss!word", "test_db");
+    assert!(url.contains("127.0.0.1:54321"));
+    assert!(url.contains("admin"));
+    assert!(url.contains("test_db"));
+}
+
+#[test]
+fn test_ssh_tunnel_debug_format() {
+    // We can test Debug formatting of the error types
+    let err = SshTunnelError::TunnelClosed;
+    let debug_str = format!("{:?}", err);
+    assert!(debug_str.contains("TunnelClosed"));
+}
+
+#[test]
+fn test_ssh_auth_method_password() {
+    let auth = SshAuthMethod::Password {
+        password: "test123".to_string(),
+    };
+
+    match auth {
+        SshAuthMethod::Password { password } => {
+            assert_eq!(password, "test123");
+        }
+        _ => panic!("Expected Password variant"),
+    }
+}
+
+#[test]
+fn test_ssh_auth_method_private_key() {
+    let auth = SshAuthMethod::PrivateKey {
+        path: PathBuf::from("/home/user/.ssh/id_rsa"),
+        passphrase: Some("keypass".to_string()),
+    };
+
+    match auth {
+        SshAuthMethod::PrivateKey { path, passphrase } => {
+            assert_eq!(path, PathBuf::from("/home/user/.ssh/id_rsa"));
+            assert_eq!(passphrase, Some("keypass".to_string()));
+        }
+        _ => panic!("Expected PrivateKey variant"),
+    }
+}
+
+#[test]
+fn test_ssh_auth_method_agent() {
+    let auth = SshAuthMethod::Agent;
+
+    match auth {
+        SshAuthMethod::Agent => {}
+        _ => panic!("Expected Agent variant"),
+    }
+}
+
+#[test]
+fn test_connection_failed_error_contains_details() {
+    let source_error = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "refused");
+
+    let err = SshTunnelError::ConnectionFailed {
+        host: "ssh.example.com".to_string(),
+        port: 2222,
+        source: source_error,
+    };
+
+    let msg = err.to_string();
+    assert!(msg.contains("ssh.example.com"));
+    assert!(msg.contains("2222"));
+}
+
+#[test]
+fn test_all_error_variants_are_send_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<SshTunnelError>();
 }
 
 fn write_known_hosts_fixture(test_name: &str, lines: &[String]) -> PathBuf {
