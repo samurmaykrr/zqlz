@@ -32,6 +32,8 @@ postgres-native-tls.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }
+url.workspace = true
+zqlz-live-tests.workspace = true
 
 [lints]
 workspace = true

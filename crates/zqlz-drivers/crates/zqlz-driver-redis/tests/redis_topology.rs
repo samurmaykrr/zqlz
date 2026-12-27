@@ -11,11 +11,8 @@ use zqlz_core::{
 use zqlz_driver_redis::RedisDriver;
 
 /// `redis://host:port,redis://host:port[/master]` as (host, port) pairs and the trailing path.
-fn nodes(variable: &str) -> Option<(Vec<(String, u16)>, String)> {
-    let Ok(text) = std::env::var(variable) else {
-        eprintln!("skipping: {variable} is not set");
-        return None;
-    };
+fn nodes(server: &str, variable: &str) -> Option<(Vec<(String, u16)>, String)> {
+    let text = zqlz_live_tests::variable(server, variable)?;
     let mut path = String::new();
     let nodes = text
         .split(',')
@@ -86,7 +83,7 @@ async fn scan_all(connection: &dyn Connection, pattern: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn cluster_browses_writes_and_deletes_across_masters() {
-    let Some((nodes, _)) = nodes("ZQLZ_IT_REDIS_CLUSTER_URLS") else {
+    let Some((nodes, _)) = nodes("redis-cluster", "ZQLZ_IT_REDIS_CLUSTER_URLS") else {
         return;
     };
     let config = topology_config("cluster", &nodes);
@@ -204,7 +201,7 @@ fn role_of(node: &(String, u16)) -> String {
 
 #[tokio::test]
 async fn sentinel_follows_a_failover() {
-    let Some((sentinels, master_name)) = nodes("ZQLZ_IT_REDIS_SENTINEL") else {
+    let Some((sentinels, master_name)) = nodes("redis-sentinel", "ZQLZ_IT_REDIS_SENTINEL") else {
         return;
     };
     let config =

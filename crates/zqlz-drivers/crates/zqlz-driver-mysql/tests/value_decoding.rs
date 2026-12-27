@@ -95,8 +95,7 @@ const EXPECTED: &[(&str, &str, &str)] = &[
 ];
 
 async fn connect() -> Option<Arc<dyn Connection>> {
-    if std::env::var("ZQLZ_MYSQL_INTEGRATION").ok().as_deref() != Some("1") {
-        eprintln!("skipping MySQL integration test; set ZQLZ_MYSQL_INTEGRATION=1");
+    if !zqlz_live_tests::enabled("mysql", "ZQLZ_MYSQL_INTEGRATION") {
         return None;
     }
     let var = |name: &str, default: &str| {

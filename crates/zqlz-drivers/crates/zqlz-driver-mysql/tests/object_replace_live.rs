@@ -142,7 +142,7 @@ async fn round_trip(port: u16) {
 
 #[tokio::test]
 async fn mysql_family_objects_save_back_unchanged() {
-    if std::env::var("ZQLZ_OBJECT_REPLACE_LIVE").ok().as_deref() != Some("1") {
+    if !zqlz_live_tests::enabled("mysql", "ZQLZ_OBJECT_REPLACE_LIVE") {
         return;
     }
     let ports = std::env::var("MYSQL_OBJECT_REPLACE_PORTS").unwrap_or_else(|_| "3306".to_string());

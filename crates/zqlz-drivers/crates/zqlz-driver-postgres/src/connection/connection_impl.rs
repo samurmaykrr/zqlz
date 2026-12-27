@@ -729,16 +729,17 @@ impl Connection for PostgresConnection {
     #[tracing::instrument(skip_all)]
     async fn execute(&self, sql: &str, params: &[Value]) -> Result<StatementResult> {
         let client = self.client.lock().await;
+        // Boxed here and in `query` for the reason given in `run_postgres_catalog_query`.
         let result = self
             .statements
-            .track(run_postgres_statement(
+            .track(Box::pin(run_postgres_statement(
                 &client,
                 &self.notices,
                 &self.money_format,
                 sql,
                 params,
                 "statement",
-            ))
+            )))
             .await?;
         tracing::debug!(affected_rows = result.affected_rows, "statement executed");
         Ok(statement_result_from_query_result(result))
@@ -749,14 +750,14 @@ impl Connection for PostgresConnection {
     async fn query(&self, sql: &str, params: &[Value]) -> Result<QueryResult> {
         let client = self.client.lock().await;
         self.statements
-            .track(run_postgres_statement(
+            .track(Box::pin(run_postgres_statement(
                 &client,
                 &self.notices,
                 &self.money_format,
                 sql,
                 params,
                 "query",
-            ))
+            )))
             .await
     }
 

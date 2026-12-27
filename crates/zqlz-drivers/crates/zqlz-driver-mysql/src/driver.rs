@@ -625,11 +625,10 @@ mod tests {
     /// CA and client files, `ZQLZ_MYSQL_X509_PORT` the port; the account is `x509_interchange`.
     #[tokio::test]
     async fn mysql_connects_with_a_client_certificate() {
-        let (Ok(directory), Ok(port)) = (
-            std::env::var("ZQLZ_MYSQL_X509_DIR"),
-            std::env::var("ZQLZ_MYSQL_X509_PORT"),
+        let (Some(directory), Some(port)) = (
+            zqlz_live_tests::variable("mysql", "ZQLZ_MYSQL_X509_DIR"),
+            zqlz_live_tests::variable("mysql", "ZQLZ_MYSQL_X509_PORT"),
         ) else {
-            eprintln!("skipping the X509 test; set ZQLZ_MYSQL_X509_DIR and ZQLZ_MYSQL_X509_PORT");
             return;
         };
         let mut config = ConnectionConfig::new("mysql", "x509");

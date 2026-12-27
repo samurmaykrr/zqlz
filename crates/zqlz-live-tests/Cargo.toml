@@ -1,0 +1,14 @@
+[package]
+name = "zqlz-live-tests"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+description = "Lets the live driver tests skip without a server, and fail where one is required"
+
+[lib]
+path = "src/zqlz_live_tests.rs"
+
+[lints]
+workspace = true

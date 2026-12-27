@@ -20,7 +20,8 @@ struct Session {
 
 impl Session {
     async fn start() -> Option<Self> {
-        let url = url::Url::parse(&std::env::var("ZQLZ_IT_REDIS_URL").ok()?).ok()?;
+        let url = url::Url::parse(&zqlz_live_tests::variable("redis", "ZQLZ_IT_REDIS_URL")?)
+            .expect("valid ZQLZ_IT_REDIS_URL");
         let host = url.host_str()?.to_string();
         let port = url.port().unwrap_or(6379);
         let config = ConnectionConfig::new("redis", "Redis edits")
@@ -127,7 +128,6 @@ macro_rules! session {
         match Session::start().await {
             Some(session) => session,
             None => {
-                eprintln!("skipping; set ZQLZ_IT_REDIS_URL");
                 return;
             }
         }

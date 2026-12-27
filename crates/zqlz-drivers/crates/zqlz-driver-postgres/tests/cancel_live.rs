@@ -7,15 +7,17 @@ use zqlz_core::{Connection, ConnectionConfig, DatabaseDriver};
 use zqlz_driver_postgres::PostgresDriver;
 
 async fn connect() -> Option<Arc<dyn Connection>> {
-    let url = std::env::var("ZQLZ_IT_POSTGRES_URL").ok()?;
-    let rest = url.strip_prefix("postgres://")?;
-    let (credentials, location) = rest.split_once('@')?;
-    let (user, password) = credentials.split_once(':')?;
-    let (host_port, database) = location.split_once('/')?;
-    let (host, port) = host_port.split_once(':')?;
-    let mut config = ConnectionConfig::new_postgres(host, port.parse().ok()?, database, user);
-    config.password = Some(password.to_string());
-    PostgresDriver::new().connect(&config).await.ok()
+    let url = zqlz_live_tests::variable("postgres", "ZQLZ_IT_POSTGRES_URL")?;
+    let parsed = url::Url::parse(&url).expect("valid ZQLZ_IT_POSTGRES_URL");
+    let mut config = ConnectionConfig::new_postgres(
+        parsed.host_str().expect("host"),
+        parsed.port().unwrap_or(5432),
+        parsed.path().trim_start_matches('/'),
+        parsed.username(),
+    );
+    config.password = parsed.password().map(str::to_string);
+    let connection = PostgresDriver::new().connect(&config).await;
+    Some(connection.expect("connect to ZQLZ_IT_POSTGRES_URL"))
 }
 
 /// Starts the statement, cancels `offset` later and reports whether the statement ended in time.
@@ -43,7 +45,6 @@ async fn cancel_ends_statement(
 #[tokio::test]
 async fn a_cancel_ends_the_statement_at_every_offset_from_its_start() {
     let Some(connection) = connect().await else {
-        eprintln!("skipping: ZQLZ_IT_POSTGRES_URL is not set");
         return;
     };
     let mut lost = Vec::new();
@@ -64,8 +65,7 @@ async fn a_cancel_ends_the_statement_at_every_offset_from_its_start() {
 /// statement, which is where a prepared statement sits between its two round trips.
 #[tokio::test]
 async fn the_server_drops_a_cancel_that_lands_between_prepare_and_execute() {
-    let Ok(url) = std::env::var("ZQLZ_IT_POSTGRES_URL") else {
-        eprintln!("skipping: ZQLZ_IT_POSTGRES_URL is not set");
+    let Some(url) = zqlz_live_tests::variable("postgres", "ZQLZ_IT_POSTGRES_URL") else {
         return;
     };
     let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
@@ -90,7 +90,6 @@ async fn the_server_drops_a_cancel_that_lands_between_prepare_and_execute() {
 #[tokio::test]
 async fn a_cancel_never_reaches_the_statement_after_the_one_it_was_pressed_on() {
     let Some(connection) = connect().await else {
-        eprintln!("skipping: ZQLZ_IT_POSTGRES_URL is not set");
         return;
     };
     let cancel = connection.cancel_handle().expect("a cancel handle");
@@ -117,7 +116,6 @@ async fn a_cancel_never_reaches_the_statement_after_the_one_it_was_pressed_on() 
 #[tokio::test]
 async fn a_cancel_after_the_statement_future_was_dropped_still_reaches_the_server() {
     let Some(connection) = connect().await else {
-        eprintln!("skipping: ZQLZ_IT_POSTGRES_URL is not set");
         return;
     };
     let cancel = connection.cancel_handle().expect("a cancel handle");

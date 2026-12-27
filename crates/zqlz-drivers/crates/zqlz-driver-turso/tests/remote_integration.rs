@@ -2,8 +2,8 @@ use zqlz_core::{ConnectionConfig, DatabaseDriver, Value};
 use zqlz_driver_turso::TursoDriver;
 
 fn turso_config_from_env() -> Option<ConnectionConfig> {
-    let url = std::env::var("TURSO_DATABASE_URL").ok()?;
-    let auth_token = std::env::var("TURSO_AUTH_TOKEN").ok()?;
+    let url = zqlz_live_tests::variable("turso", "TURSO_DATABASE_URL")?;
+    let auth_token = zqlz_live_tests::variable("turso", "TURSO_AUTH_TOKEN")?;
     let config = ConnectionConfig::new("turso", "Turso Integration")
         .with_param("url", url)
         .with_param("auth_token", auth_token);
@@ -13,7 +13,6 @@ fn turso_config_from_env() -> Option<ConnectionConfig> {
 #[tokio::test]
 async fn turso_remote_smoke_test_when_env_is_available() {
     let Some(config) = turso_config_from_env() else {
-        eprintln!("Skipping Turso integration test: TURSO_DATABASE_URL/TURSO_AUTH_TOKEN unset");
         return;
     };
 

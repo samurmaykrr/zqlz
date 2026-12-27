@@ -5,7 +5,8 @@ use zqlz_core::{ConnectionConfig, DatabaseDriver};
 use zqlz_driver_redis::{RedisDriver, RedisMonitor, RedisSubscriber, RedisSubscriptions};
 
 fn config() -> Option<ConnectionConfig> {
-    let url = url::Url::parse(&std::env::var("ZQLZ_IT_REDIS_URL").ok()?).ok()?;
+    let url = url::Url::parse(&zqlz_live_tests::variable("redis", "ZQLZ_IT_REDIS_URL")?)
+        .expect("valid ZQLZ_IT_REDIS_URL");
     Some(
         ConnectionConfig::new("redis", "Redis live")
             .with_param("host", url.host_str()?.to_string())
@@ -23,7 +24,6 @@ async fn within<T>(future: impl Future<Output = T>) -> T {
 #[tokio::test]
 async fn subscriber_receives_channel_pattern_and_shard_messages() {
     let Some(config) = config() else {
-        eprintln!("skipping; set ZQLZ_IT_REDIS_URL");
         return;
     };
     let subscriptions = RedisSubscriptions {

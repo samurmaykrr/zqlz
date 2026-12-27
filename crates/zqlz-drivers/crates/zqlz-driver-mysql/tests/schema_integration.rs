@@ -6,13 +6,6 @@ use zqlz_core::{
 };
 use zqlz_driver_mysql::MySqlDriver;
 
-fn integration_enabled(prefix: &str) -> bool {
-    std::env::var(format!("{prefix}_INTEGRATION"))
-        .ok()
-        .as_deref()
-        == Some("1")
-}
-
 fn test_config(prefix: &str, default_port: u16) -> ConnectionConfig {
     let host = std::env::var(format!("{prefix}_HOST")).unwrap_or_else(|_| "127.0.0.1".to_string());
     let database = std::env::var(format!("{prefix}_DATABASE")).unwrap_or_else(|_| "test".into());
@@ -32,9 +25,8 @@ fn test_config(prefix: &str, default_port: u16) -> ConnectionConfig {
     config
 }
 
-async fn connect(prefix: &str, default_port: u16) -> Option<Arc<dyn Connection>> {
-    if !integration_enabled(prefix) {
-        eprintln!("skipping MySQL integration test; set {prefix}_INTEGRATION=1");
+async fn connect(server: &str, prefix: &str, default_port: u16) -> Option<Arc<dyn Connection>> {
+    if !zqlz_live_tests::enabled(server, &format!("{prefix}_INTEGRATION")) {
         return None;
     }
 
@@ -232,7 +224,7 @@ async fn create_showcase_fixture(connection: &Arc<dyn Connection>, names: &Showc
 
 #[tokio::test]
 async fn live_mysql_showcase_metadata_roundtrip() {
-    let Some(connection) = connect("ZQLZ_MYSQL", 3306).await else {
+    let Some(connection) = connect("mysql", "ZQLZ_MYSQL", 3306).await else {
         return;
     };
     let schema = connection
@@ -427,7 +419,7 @@ async fn live_mysql_showcase_metadata_roundtrip() {
 
 #[tokio::test]
 async fn live_mariadb_sequence_metadata_roundtrip() {
-    let Some(connection) = connect("ZQLZ_MARIADB", 3306).await else {
+    let Some(connection) = connect("mariadb", "ZQLZ_MARIADB", 3306).await else {
         return;
     };
     let schema = connection
@@ -510,7 +502,7 @@ async fn live_mariadb_sequence_metadata_roundtrip() {
 /// and bulk vs per-table agreement.
 #[tokio::test]
 async fn live_mysql_catalog_edge_cases() {
-    let Some(connection) = connect("ZQLZ_MYSQL", 3306).await else {
+    let Some(connection) = connect("mysql", "ZQLZ_MYSQL", 3306).await else {
         return;
     };
     let schema = connection

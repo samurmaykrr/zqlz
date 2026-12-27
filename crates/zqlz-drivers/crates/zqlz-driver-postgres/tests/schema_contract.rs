@@ -8,10 +8,6 @@ use zqlz_core::{Connection, ConnectionConfig, DatabaseDriver, ForeignKeyAction};
 use zqlz_driver_postgres::PostgresDriver;
 use zqlz_schema_engine::contract::{ContractExpectations, run_schema_contract};
 
-fn enabled() -> bool {
-    std::env::var("PG_CONTRACT_INTEGRATION").ok().as_deref() == Some("1")
-}
-
 fn env(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
 }
@@ -41,8 +37,7 @@ async fn exec(connection: &Arc<dyn Connection>, sql: &str) {
 
 #[tokio::test]
 async fn postgres_satisfies_schema_contract() {
-    if !enabled() {
-        eprintln!("skipping; set PG_CONTRACT_INTEGRATION=1");
+    if !zqlz_live_tests::enabled("postgres", "PG_CONTRACT_INTEGRATION") {
         return;
     }
 

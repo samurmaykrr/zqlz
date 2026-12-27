@@ -1,0 +1,92 @@
+# The servers the live driver tests run against, in CI and locally:
+#
+#   docker compose -f .github/live-servers/compose.yml up --detach --wait
+#   .github/live-servers/mysql-client-certificate
+#   set -a; . .github/live-servers/env; set +a
+#   cargo test --workspace
+#
+# Everything listens on 127.0.0.1 only, on ports that leave a local server's default port alone.
+name: zqlz-live-servers
+
+x-health: &health
+  interval: 2s
+  timeout: 5s
+  retries: 60
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: zqlz
+      POSTGRES_PASSWORD: zqlz
+      POSTGRES_DB: zqlz
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["./postgres.sql:/docker-entrypoint-initdb.d/postgres.sql:ro"]
+    healthcheck:
+      <<: *health
+      # Over TCP: the server that runs the init scripts listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "zqlz"]
+
+  mysql:
+    image: mysql:9.7
+    environment:
+      MYSQL_ROOT_PASSWORD: zqlz
+      MYSQL_DATABASE: zqlz
+    ports: ["127.0.0.1:53306:3306"]
+    volumes: ["./mysql.sql:/docker-entrypoint-initdb.d/mysql.sql:ro"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pzqlz", "--silent"]
+
+  mariadb:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: zqlz
+      MARIADB_DATABASE: zqlz
+    ports: ["127.0.0.1:53307:3306"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+
+  redis:
+    image: redis:8
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "redis-cli", "ping"]
+
+  redis-topology:
+    image: redis:8
+    # Cluster and Sentinel hand out node addresses, so inside and outside ports must match.
+    ports:
+      - "127.0.0.1:47001-47003:47001-47003"
+      - "127.0.0.1:47101-47102:47101-47102"
+      - "127.0.0.1:47201:47201"
+    volumes: ["./redis-topology:/redis-topology:ro"]
+    command: ["sh", "/redis-topology"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "test", "-e", "/tmp/ready"]
+
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: Zqlz_Passw0rd
+    ports: ["127.0.0.1:51433:1433"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/opt/mssql-tools18/bin/sqlcmd", "-C", "-U", "sa", "-P", "Zqlz_Passw0rd", "-Q", "SELECT 1"]
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_PASSWORD: zqlz
+    ports: ["127.0.0.1:58123:8123"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "clickhouse-client", "--password", "zqlz", "--query", "SELECT 1"]
+
+  libsql:
+    image: ghcr.io/tursodatabase/libsql-server:v0.24.32
+    ports: ["127.0.0.1:58080:8080"]
