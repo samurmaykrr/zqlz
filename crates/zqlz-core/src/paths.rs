@@ -28,7 +28,8 @@ pub const IPC_SOCKET_FILE_NAME: &str = "ipc.sock";
 
 /// Resolve the canonical ZQLZ directory: `~/.config/zqlz`.
 pub fn config_dir() -> Result<PathBuf> {
-    let home_directory = dirs::home_dir().ok_or_else(|| {
+    // Unlike `dirs::home_dir`, std reads %USERPROFILE% on Windows, so tests can redirect it.
+    let home_directory = std::env::home_dir().ok_or_else(|| {
         Error::new(
             ErrorKind::NotFound,
             "Could not determine home directory for ZQLZ config paths",

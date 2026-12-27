@@ -862,7 +862,7 @@ mod tests {
     #[test]
     fn bundled_cli_path_finds_sibling_and_bin() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let root = dir.path().canonicalize()?;
+        let root = dunce::canonicalize(dir.path())?;
         let macos = root.join("Contents").join("MacOS");
         let bin = root.join("Contents").join("bin");
         fs::create_dir_all(&macos)?;

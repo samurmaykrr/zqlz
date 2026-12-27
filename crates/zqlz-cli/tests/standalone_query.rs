@@ -1,5 +1,5 @@
 //! End-to-end checks of `zqlz --standalone query` against a throwaway SQLite
-//! database, run with a private `$HOME` so the real storage is never touched.
+//! database, run with a private home directory so the real storage is never touched.
 // Blocking on the CLI binary is the point of these tests; no UI thread to stall.
 #![allow(clippy::disallowed_methods)]
 
@@ -43,6 +43,7 @@ impl Sandbox {
         }
         command
             .env("HOME", &self.home)
+            .env("USERPROFILE", &self.home)
             .env_remove("ZQLZ_IPC_SOCKET")
             .arg("--standalone")
             .args(args)
