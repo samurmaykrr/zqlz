@@ -5,6 +5,8 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 use zqlz_core::Result;
 
+use super::TriggerFiring;
+
 /// Shared body for the per-relation and schema-wide column queries.
 ///
 /// `cls.relname` and primary-key membership are appended after the original
@@ -491,7 +493,7 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
         let result = match table {
             Some(table) => {
                 self.query(
-                    "SELECT t.tgname, c.relname, pg_get_triggerdef(t.oid)
+                    "SELECT t.tgname, c.relname, pg_get_triggerdef(t.oid), t.tgtype, t.tgenabled
                      FROM pg_trigger t
                      JOIN pg_class c ON t.tgrelid = c.oid
                      JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -506,7 +508,7 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
             }
             None => {
                 self.query(
-                    "SELECT t.tgname, c.relname, pg_get_triggerdef(t.oid)
+                    "SELECT t.tgname, c.relname, pg_get_triggerdef(t.oid), t.tgtype, t.tgenabled
                      FROM pg_trigger t
                      JOIN pg_class c ON t.tgrelid = c.oid
                      JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -518,28 +520,31 @@ impl zqlz_core::CatalogSource for PostgresCatalog {
             }
         };
 
-        Ok(result
+        result
             .rows
             .iter()
-            .map(|row| zqlz_core::RawTriggerRow {
-                schema: Some(schema.to_string()),
-                name: row
-                    .get(0)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                table_name: row
-                    .get(1)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                timing: None,
-                events: Vec::new(),
-                for_each: None,
-                definition: row.get(2).and_then(|v| v.as_str()).map(ToString::to_string),
-                enabled: true,
+            .map(|row| {
+                let firing = TriggerFiring::from_row(row, 3)?;
+                Ok(zqlz_core::RawTriggerRow {
+                    schema: Some(schema.to_string()),
+                    name: row
+                        .get(0)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    table_name: row
+                        .get(1)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    timing: Some(firing.timing_keyword().to_string()),
+                    events: firing.event_keywords(),
+                    for_each: Some(firing.for_each_keyword().to_string()),
+                    definition: row.get(2).and_then(|v| v.as_str()).map(ToString::to_string),
+                    enabled: firing.enabled,
+                })
             })
-            .collect())
+            .collect()
     }
 
     async fn fetch_columns(

@@ -12,13 +12,16 @@ use zqlz_core::{
     ForeignKeyInfo, FunctionInfo, IndexInfo, ObjectFormDdlRequest, ObjectFormMode, ObjectFormSpec,
     ObjectFormSpecRequest, ObjectType, ObjectsPanelData, ObjectsPanelManifest,
     ObjectsPanelObjectRef, ObjectsPanelRow, PrimaryKeyInfo, ProcedureInfo, Result, SchemaInfo,
-    SchemaIntrospection, SequenceInfo, TableDetails, TableInfo, TableType, TriggerEvent,
-    TriggerForEach, TriggerInfo, TriggerTiming, TypeInfo, ViewInfo, ZqlzError,
+    SchemaIntrospection, SequenceInfo, TableDetails, TableInfo, TableType, TriggerInfo, TypeInfo,
+    ViewInfo, ZqlzError,
 };
 
 use crate::PostgresConnection;
 
-use super::{postgres_type_kind_from_typtype, resolve_relation_identifiers, schema_qualified_name};
+use super::{
+    TriggerFiring, postgres_type_kind_from_typtype, resolve_relation_identifiers,
+    schema_qualified_name,
+};
 
 #[async_trait]
 impl SchemaIntrospection for PostgresConnection {
@@ -424,7 +427,9 @@ impl SchemaIntrospection for PostgresConnection {
                     t.tgname as trigger_name,
                     c.relname as table_name,
                     pg_get_triggerdef(t.oid) as definition,
-                    n.nspname
+                    n.nspname,
+                    t.tgtype,
+                    t.tgenabled
                  FROM pg_trigger t
                  JOIN pg_class c ON t.tgrelid = c.oid
                  JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -443,7 +448,9 @@ impl SchemaIntrospection for PostgresConnection {
                     t.tgname as trigger_name,
                     c.relname as table_name,
                     pg_get_triggerdef(t.oid) as definition,
-                    n.nspname
+                    n.nspname,
+                    t.tgtype,
+                    t.tgenabled
                  FROM pg_trigger t
                  JOIN pg_class c ON t.tgrelid = c.oid
                  JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -459,7 +466,9 @@ impl SchemaIntrospection for PostgresConnection {
                     t.tgname as trigger_name,
                     c.relname as table_name,
                     pg_get_triggerdef(t.oid) as definition,
-                    n.nspname
+                    n.nspname,
+                    t.tgtype,
+                    t.tgenabled
                  FROM pg_trigger t
                  JOIN pg_class c ON t.tgrelid = c.oid
                  JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -473,7 +482,7 @@ impl SchemaIntrospection for PostgresConnection {
             .await?
         };
 
-        let triggers = result
+        result
             .rows
             .iter()
             .map(|row| {
@@ -499,21 +508,21 @@ impl SchemaIntrospection for PostgresConnection {
                     schema_qualified_name(&schema_name, &name)
                 };
 
-                TriggerInfo {
+                let firing = TriggerFiring::from_row(row, 4)?;
+
+                Ok(TriggerInfo {
                     name: display_name,
                     schema: Some(schema_name),
                     table_name,
-                    timing: TriggerTiming::Before, // TODO: Parse from definition
-                    events: vec![TriggerEvent::Insert], // TODO: Parse from definition
-                    for_each: TriggerForEach::Row,
+                    timing: firing.timing,
+                    events: firing.events,
+                    for_each: firing.for_each,
                     definition,
-                    enabled: true,
+                    enabled: firing.enabled,
                     comment: None,
-                }
+                })
             })
-            .collect();
-
-        Ok(triggers)
+            .collect()
     }
 
     async fn list_sequences(&self, schema: Option<&str>) -> Result<Vec<SequenceInfo>> {
