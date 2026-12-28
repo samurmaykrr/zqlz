@@ -8,6 +8,29 @@ use crate::connection::{
 use tiberius::ColumnData;
 use zqlz_core::{ConnectionConfig, Value, ZqlzError};
 
+#[test]
+fn datetime2_decodes_the_declared_scale() -> Result<(), Box<dyn std::error::Error>> {
+    let date = chrono::NaiveDate::from_ymd_opt(2024, 1, 2).ok_or("invalid test date")?;
+    let tiberius_date = tiberius::time::Date::new(738_886);
+    for scale in 0..=7 {
+        let increments_per_second = 10_u64.pow(u32::from(scale));
+        let fraction = 1_234_560 / 10_u64.pow(u32::from(7 - scale));
+        let time = tiberius::time::Time::new(11_045 * increments_per_second + fraction, scale);
+        let expected = date
+            .and_hms_nano_opt(
+                3,
+                4,
+                5,
+                (fraction * (1_000_000_000 / increments_per_second)) as u32,
+            )
+            .ok_or("invalid test time")?;
+        let value =
+            ColumnData::DateTime2(Some(tiberius::time::DateTime2::new(tiberius_date, time)));
+        assert_eq!(column_data_to_value(value)?, Value::DateTime(expected));
+    }
+    Ok(())
+}
+
 // Value conversion tests
 
 #[test]

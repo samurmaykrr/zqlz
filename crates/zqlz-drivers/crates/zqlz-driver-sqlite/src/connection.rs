@@ -18,6 +18,7 @@ use zqlz_schema_engine::{DefaultDialect, SchemaEngine};
 
 use crate::schema::SqliteCatalog;
 use crate::session::Session;
+use crate::worker::Worker;
 
 /// Removes PostgreSQL `::type` casts from an imported expression. Quoted text
 /// is copied verbatim, and only the type name itself is consumed: a known
@@ -163,12 +164,63 @@ impl QueryCancelHandle for SqliteCancelHandle {
     }
 }
 
+/// Runs statements on the connection's thread, for the connection and its transactions.
+#[derive(Clone)]
+struct Statements {
+    conn: Arc<Mutex<RusqliteConnection>>,
+    session: Arc<Session>,
+    worker: Worker,
+    cancel_presses: Arc<AtomicU64>,
+}
+
+impl Statements {
+    async fn with_conn<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&RusqliteConnection) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let conn = self.conn.clone();
+        self.worker.run(move || work(&conn.lock())).await
+    }
+
+    async fn run<T: Send + 'static>(
+        &self,
+        statement: impl FnOnce(&RusqliteConnection) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let session = self.session.clone();
+        let cancel_presses = self.cancel_presses.clone();
+        let presses_when_sent = cancel_presses.load(Ordering::SeqCst);
+        self.with_conn(move |conn| {
+            // SQLite interrupts only what is running, so a stop pressed while this
+            // statement waited its turn has to be noticed here.
+            if cancel_presses.load(Ordering::SeqCst) != presses_when_sent {
+                return Err(ZqlzError::Other("interrupted".into()));
+            }
+            session.run(conn, || statement(conn))
+        })
+        .await
+    }
+
+    async fn query(&self, sql: &str, params: &[Value]) -> Result<QueryResult> {
+        let (sql, params) = (sql.to_string(), params.to_vec());
+        self.run(move |conn| run_sqlite_query(conn, &sql, &params))
+            .await
+    }
+
+    async fn execute(&self, sql: &str, params: &[Value]) -> Result<StatementResult> {
+        let (sql, params) = (sql.to_string(), params.to_vec());
+        self.run(move |conn| execute_sqlite_statement(conn, &sql, &params))
+            .await
+    }
+}
+
 /// SQLite connection wrapper
 pub struct SqliteConnection {
     pub(crate) conn: Arc<Mutex<RusqliteConnection>>,
     pub(crate) session: Arc<Session>,
+    statements: Statements,
+    /// Held by the open [`SqliteTransaction`]: SQLite has one transaction per connection.
+    transaction_turn: Arc<tokio::sync::Mutex<()>>,
     interrupt_handle: Arc<InterruptHandle>,
-    cancel_presses: Arc<AtomicU64>,
     pub(crate) schema_engine: SchemaEngine,
     closed: AtomicBool,
 }
@@ -236,14 +288,20 @@ impl SqliteConnection {
 
     /// `schema.table` as the service names an attached database's table; a dot that does not
     /// follow an attached database belongs to the table's own name.
-    fn update_target_sql(&self, table_name: &str) -> String {
+    async fn update_target_sql(&self, table_name: &str) -> String {
         if let Some((schema, name)) = table_name.split_once('.') {
-            let attached = {
-                let conn = self.conn.lock();
-                conn.prepare("SELECT 1 FROM pragma_database_list WHERE name = ?1")
-                    .and_then(|mut statement| statement.exists([schema]))
-                    .unwrap_or(false)
-            };
+            let attached = self
+                .statements
+                .with_conn({
+                    let schema = schema.to_string();
+                    move |conn| {
+                        conn.prepare("SELECT 1 FROM pragma_database_list WHERE name = ?1")
+                            .and_then(|mut statement| statement.exists([schema]))
+                            .map_err(|error| sqlite_error(&error))
+                    }
+                })
+                .await
+                .unwrap_or(false);
             if attached {
                 return format!(
                     "{}.{}",
@@ -257,14 +315,16 @@ impl SqliteConnection {
 
     /// The name that addresses a physical row of `qualified_table` (`"schema"."name"` or
     /// `"name"`): `rowid` unless a column of that name hides it, `None` for a view.
-    fn row_identity_alias(&self, qualified_table: &str) -> Option<&'static str> {
+    fn row_identity_alias(
+        conn: &RusqliteConnection,
+        qualified_table: &str,
+    ) -> Option<&'static str> {
         let parts = Self::split_quoted_identifiers(qualified_table);
         let (schema, name) = match parts.as_slice() {
             [name] => ("main", name.as_str()),
             [schema, name] => (schema.as_str(), name.as_str()),
             _ => return Some("rowid"),
         };
-        let conn = self.conn.lock();
         let master = format!("\"{}\".sqlite_master", Self::sqlite_identifier_literal(schema));
         let kind: Option<String> = conn
             .query_row(
@@ -321,6 +381,18 @@ impl SqliteConnection {
     }
 
     pub fn open_with_options(options: SqliteOpenOptions) -> Result<Self> {
+        Ok(Self::new(Self::open_database(&options)?, Worker::start()?))
+    }
+
+    /// [`Self::open_with_options`] on the connection's own thread: opening a database can wait
+    /// for another program's lock or replay a large journal.
+    pub(crate) async fn connect(options: SqliteOpenOptions) -> Result<Self> {
+        let worker = Worker::start()?;
+        let conn = worker.run(move || Self::open_database(&options)).await?;
+        Ok(Self::new(conn, worker))
+    }
+
+    fn open_database(options: &SqliteOpenOptions) -> Result<RusqliteConnection> {
         tracing::info!(path = %options.path, open_mode = ?options.open_mode, "opening SQLite database");
         // Expand path to handle ~ and relative paths
         let expanded_path = Self::expand_path(&options.path)?;
@@ -400,24 +472,34 @@ impl SqliteConnection {
             }
         }
 
+        tracing::info!(path = %expanded_path, "SQLite database connection established");
+        Ok(conn)
+    }
+
+    fn new(conn: RusqliteConnection, worker: Worker) -> Self {
         // Get interrupt handle before wrapping connection in Mutex
         // This handle can be used from any thread to cancel running queries
         let interrupt_handle = Arc::new(conn.get_interrupt_handle());
-
-        tracing::info!(path = %expanded_path, "SQLite database connection established");
         let conn = Arc::new(Mutex::new(conn));
+        let session = Arc::<Session>::default();
         let schema_engine = SchemaEngine::new(
-            Arc::new(SqliteCatalog::new(conn.clone())),
+            Arc::new(SqliteCatalog::new(conn.clone(), worker.clone())),
             Arc::new(DefaultDialect),
         );
-        Ok(Self {
+        Self {
+            statements: Statements {
+                conn: conn.clone(),
+                session: session.clone(),
+                worker,
+                cancel_presses: Arc::default(),
+            },
             conn,
-            session: Arc::default(),
+            session,
+            transaction_turn: Arc::default(),
             interrupt_handle,
-            cancel_presses: Arc::default(),
             schema_engine,
             closed: AtomicBool::new(false),
-        })
+        }
     }
 
     /// Expand path to handle ~ (home directory) and relative paths
@@ -502,10 +584,12 @@ impl SqliteConnection {
     /// This is useful for executing schema changes or running SQL scripts
     pub async fn execute_batch(&self, sql: &str) -> Result<Vec<StatementResult>> {
         tracing::debug!("executing SQL batch");
-        let conn = self.conn.lock();
 
         // Use rusqlite's execute_batch for multiple statements
-        conn.execute_batch(sql).map_err(|e| sqlite_error(&e))?;
+        let sql = sql.to_string();
+        self.statements
+            .with_conn(move |conn| conn.execute_batch(&sql).map_err(|e| sqlite_error(&e)))
+            .await?;
 
         // Return a single success result (rusqlite doesn't provide per-statement results for batch)
         Ok(vec![StatementResult {
@@ -988,10 +1072,12 @@ impl Connection for SqliteConnection {
             }
         };
 
-        let table_name = self.update_target_sql(&request.table_name);
+        let table_name = self.update_target_sql(&request.table_name).await;
         let column_name = self.quote_identifier(&request.column_name);
         let scope = match &request.row_identifier {
-            RowIdentifier::FullRow(_) => self.single_row_dml_scope(&table_name, &where_clause),
+            RowIdentifier::FullRow(_) => {
+                self.single_row_dml_scope(&table_name, &where_clause).await
+            }
             _ => SingleRowDmlScope::Unsupported,
         };
         let (where_clause, statement_suffix) = scope.apply(&where_clause);
@@ -1019,10 +1105,23 @@ impl Connection for SqliteConnection {
     /// SQLite tables without a key still have a `rowid`, and the only tables
     /// that lack one (`WITHOUT ROWID`) are required to declare a primary key,
     /// so they never reach a keyless statement.
-    fn single_row_dml_scope(&self, qualified_table: &str, where_clause: &str) -> SingleRowDmlScope {
-        match self.row_identity_alias(qualified_table) {
-            Some(alias) => SingleRowDmlScope::by_row_identity(alias, qualified_table, where_clause),
-            None => SingleRowDmlScope::Unsupported,
+    async fn single_row_dml_scope(
+        &self,
+        qualified_table: &str,
+        where_clause: &str,
+    ) -> SingleRowDmlScope {
+        let alias = self
+            .statements
+            .with_conn({
+                let qualified_table = qualified_table.to_string();
+                move |conn| Ok(Self::row_identity_alias(conn, &qualified_table))
+            })
+            .await;
+        match alias {
+            Ok(Some(alias)) => {
+                SingleRowDmlScope::by_row_identity(alias, qualified_table, where_clause)
+            }
+            _ => SingleRowDmlScope::Unsupported,
         }
     }
 
@@ -1051,39 +1150,44 @@ impl Connection for SqliteConnection {
 
     #[tracing::instrument(skip(self, sql, params), fields(sql_preview = %sql.chars().take(100).collect::<String>()))]
     async fn execute(&self, sql: &str, params: &[Value]) -> Result<StatementResult> {
-        let conn = self.conn.lock();
-        self.session
-            .run(&conn, || execute_sqlite_statement(&conn, sql, params))
+        self.statements.execute(sql, params).await
     }
 
     #[tracing::instrument(skip(self, sql, params), fields(sql_preview = %sql.chars().take(100).collect::<String>()))]
     async fn query(&self, sql: &str, params: &[Value]) -> Result<QueryResult> {
-        let conn = self.conn.lock();
-        self.session
-            .run(&conn, || run_sqlite_query(&conn, sql, params))
+        self.statements.query(sql, params).await
     }
 
     async fn begin_transaction(&self) -> Result<Box<dyn Transaction>> {
         tracing::debug!("beginning SQLite transaction");
-        {
-            let conn = self.conn.lock();
-            // DEFERRED means the write lock is only acquired when the first write occurs,
-            // which matches the typical behaviour expected from a default transaction.
-            conn.execute_batch("BEGIN DEFERRED")
-                .map_err(|e| ZqlzError::Query(format!("Failed to begin transaction: {}", e)))?;
-        }
+        let transaction = SqliteTransaction {
+            turn: Some(self.transaction_turn.clone().lock_owned().await),
+            statements: self.statements.clone(),
+            open: Arc::default(),
+            ended: false,
+        };
+        let open = transaction.open.clone();
+        self.statements
+            .with_conn(move |conn| {
+                // DEFERRED means the write lock is only acquired when the first write occurs,
+                // which matches the typical behaviour expected from a default transaction.
+                conn.execute_batch("BEGIN DEFERRED")
+                    .map_err(|e| ZqlzError::Query(format!("Failed to begin transaction: {}", e)))?;
+                open.store(true, Ordering::SeqCst);
+                Ok(())
+            })
+            .await?;
         tracing::debug!("SQLite transaction started");
-        Ok(Box::new(SqliteTransaction {
-            conn: Arc::clone(&self.conn),
-            session: Arc::clone(&self.session),
-            committed: false,
-            rolled_back: false,
-        }))
+        Ok(Box::new(transaction))
     }
 
     async fn close(&self) -> Result<()> {
         tracing::info!("closing SQLite connection");
         self.closed.store(true, Ordering::SeqCst);
+        // Nobody is left to stop a statement that would keep the file open.
+        if let Some(statements) = self.cancel_handle() {
+            statements.cancel();
+        }
         Ok(())
     }
 
@@ -1106,7 +1210,7 @@ impl Connection for SqliteConnection {
     fn cancel_handle(&self) -> Option<Arc<dyn QueryCancelHandle>> {
         Some(Arc::new(SqliteCancelHandle {
             interrupt_handle: self.interrupt_handle.clone(),
-            presses: self.cancel_presses.clone(),
+            presses: self.statements.cancel_presses.clone(),
         }))
     }
 }
@@ -1117,24 +1221,47 @@ impl Connection for SqliteConnection {
 /// the connection `Arc<Mutex<…>>` without running into rusqlite's borrow-based
 /// transaction lifetime requirements.
 pub struct SqliteTransaction {
-    conn: Arc<Mutex<RusqliteConnection>>,
-    session: Arc<Session>,
-    committed: bool,
-    rolled_back: bool,
+    statements: Statements,
+    /// Whether the transaction still has to be ended. Set by the job that begins or ends it,
+    /// so it stays right when the caller stops waiting for that job.
+    open: Arc<AtomicBool>,
+    ended: bool,
+    turn: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+fn roll_back(conn: &RusqliteConnection, open: &AtomicBool) -> Result<()> {
+    // SQLite itself rolls back the transaction of a write that was interrupted.
+    if open.load(Ordering::SeqCst) && !conn.is_autocommit() {
+        conn.execute_batch("ROLLBACK")
+            .map_err(|e| ZqlzError::Query(format!("Failed to rollback transaction: {}", e)))?;
+    }
+    open.store(false, Ordering::SeqCst);
+    Ok(())
 }
 
 impl Drop for SqliteTransaction {
     fn drop(&mut self) {
-        // If the transaction is abandoned without an explicit commit/rollback, issue a
-        // best-effort rollback so the connection is left in a clean state.
-        if !self.committed && !self.rolled_back {
-            tracing::warn!(
-                "SQLite transaction dropped without commit or rollback, issuing automatic rollback"
-            );
-            let conn = self.conn.lock();
-            if let Err(e) = conn.execute_batch("ROLLBACK") {
-                tracing::error!(error = %e, "automatic rollback on drop failed");
+        if self.ended {
+            return;
+        }
+        // The caller may have stopped waiting for a job that begins, uses or ends the
+        // transaction, so whether to roll back is decided behind that job.
+        let conn = self.statements.conn.clone();
+        let open = self.open.clone();
+        let turn = self.turn.take();
+        let sent = self.statements.worker.send(move || {
+            if open.load(Ordering::SeqCst) {
+                tracing::warn!(
+                    "SQLite transaction dropped without commit or rollback, issuing automatic rollback"
+                );
             }
+            if let Err(error) = roll_back(&conn.lock(), &open) {
+                tracing::error!(%error, "automatic rollback on drop failed");
+            }
+            drop(turn);
+        });
+        if let Err(error) = sent {
+            tracing::error!(%error, "automatic rollback on drop failed");
         }
     }
 }
@@ -1143,38 +1270,28 @@ impl Drop for SqliteTransaction {
 impl Transaction for SqliteTransaction {
     async fn commit(mut self: Box<Self>) -> Result<()> {
         tracing::debug!("committing SQLite transaction");
-
-        if self.rolled_back {
-            return Err(ZqlzError::Query("Transaction already rolled back".into()));
-        }
-        if self.committed {
-            return Err(ZqlzError::Query("Transaction already committed".into()));
-        }
-
-        let conn = self.conn.lock();
-        conn.execute_batch("COMMIT")
-            .map_err(|e| ZqlzError::Query(format!("Failed to commit transaction: {}", e)))?;
-
-        self.committed = true;
+        let open = self.open.clone();
+        self.statements
+            .with_conn(move |conn| {
+                conn.execute_batch("COMMIT").map_err(|e| {
+                    ZqlzError::Query(format!("Failed to commit transaction: {}", e))
+                })?;
+                open.store(false, Ordering::SeqCst);
+                Ok(())
+            })
+            .await?;
+        self.ended = true;
         tracing::debug!("SQLite transaction committed successfully");
         Ok(())
     }
 
     async fn rollback(mut self: Box<Self>) -> Result<()> {
         tracing::debug!("rolling back SQLite transaction");
-
-        if self.committed {
-            return Err(ZqlzError::Query("Transaction already committed".into()));
-        }
-        if self.rolled_back {
-            return Ok(());
-        }
-
-        let conn = self.conn.lock();
-        conn.execute_batch("ROLLBACK")
-            .map_err(|e| ZqlzError::Query(format!("Failed to rollback transaction: {}", e)))?;
-
-        self.rolled_back = true;
+        let open = self.open.clone();
+        self.statements
+            .with_conn(move |conn| roll_back(conn, &open))
+            .await?;
+        self.ended = true;
         tracing::debug!("SQLite transaction rolled back successfully");
         Ok(())
     }
@@ -1182,17 +1299,13 @@ impl Transaction for SqliteTransaction {
     async fn query(&self, sql: &str, params: &[Value]) -> Result<QueryResult> {
         tracing::debug!(sql_preview = %sql.chars().take(100).collect::<String>(), "executing query in SQLite transaction");
 
-        let conn = self.conn.lock();
-        self.session
-            .run(&conn, || run_sqlite_query(&conn, sql, params))
+        self.statements.query(sql, params).await
     }
 
     async fn execute(&self, sql: &str, params: &[Value]) -> Result<StatementResult> {
         tracing::debug!(sql_preview = %sql.chars().take(100).collect::<String>(), "executing statement in SQLite transaction");
 
-        let conn = self.conn.lock();
-        self.session
-            .run(&conn, || execute_sqlite_statement(&conn, sql, params))
+        self.statements.execute(sql, params).await
     }
 }
 

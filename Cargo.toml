@@ -163,3 +163,11 @@ debug-assertions = false
 opt-level = 3
 lto = true
 codegen-units = 1
+
+# For trying an optimized app locally: rebuilds in seconds, where `release` takes about 9 minutes.
+# The binary is about 20% bigger, so never ship it.
+[profile.release-fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

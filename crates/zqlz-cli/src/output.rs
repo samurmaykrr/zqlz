@@ -7,6 +7,7 @@
 use std::fmt::Write as _;
 
 use comfy_table::{Cell, Table, presets::UTF8_FULL};
+use zqlz_core::json_column_keys;
 
 use crate::OutputFormat;
 use crate::ipc::{
@@ -274,20 +275,21 @@ fn statement_json(statement: &StatementResult, limit: usize) -> serde_json::Valu
     } else {
         statement.rows.len().min(limit)
     };
+    let column_keys = json_column_keys(statement.columns.iter().map(|column| column.name.as_str()));
     let rows: Vec<serde_json::Value> = statement
         .rows
         .iter()
         .take(shown)
         .map(|row| {
             let mut record = serde_json::Map::new();
-            for (index, column) in statement.columns.iter().enumerate() {
+            for (index, key) in column_keys.iter().enumerate() {
                 let cell = match row.cells.get(index) {
                     Some(cell) => cell.clone(),
                     None => row.values.get(index).map_or(serde_json::Value::Null, |v| {
                         serde_json::Value::from(v.clone())
                     }),
                 };
-                record.insert(column.name.clone(), cell);
+                record.insert(key.clone(), cell);
             }
             serde_json::Value::Object(record)
         })
@@ -505,20 +507,29 @@ pub fn print_functions(functions: &[FunctionSummary]) {
 // ---------------------------------------------------------------------------
 
 pub fn print_history(entries: &[HistoryEntry], format: &OutputFormat) {
-    if entries.is_empty() {
-        println!("No history entries.");
-        return;
-    }
+    print!("{}", render_history(entries, format));
+}
+
+fn render_history(entries: &[HistoryEntry], format: &OutputFormat) -> String {
+    let mut out = String::new();
 
     match format {
         OutputFormat::Table => {
+            if entries.is_empty() {
+                writeln!(out, "No history entries.").ok();
+                return out;
+            }
+
             let mut table = Table::new();
             table.load_preset(UTF8_FULL);
             table.set_header(["Time", "Duration (ms)", "Rows", "Status", "Source", "SQL"]);
 
             for entry in entries {
                 let status = if entry.success { "OK" } else { "ERR" };
-                let row_count = entry.row_count.map(|n| n.to_string()).unwrap_or_default();
+                let row_count = entry
+                    .row_count
+                    .map(|count| count.to_string())
+                    .unwrap_or_default();
                 let sql_preview = sql_one_line(&entry.sql, 80);
                 table.add_row([
                     entry
@@ -534,74 +545,100 @@ pub fn print_history(entries: &[HistoryEntry], format: &OutputFormat) {
                 ]);
             }
 
-            println!("{table}");
+            writeln!(out, "{table}").ok();
         }
 
         OutputFormat::Json => {
             let records: Vec<serde_json::Value> = entries
                 .iter()
-                .map(|e| {
+                .map(|entry| {
                     serde_json::json!({
-                        "id": e.id.to_string(),
-                        "sql": e.sql,
-                        "connection_id": e.connection_id.map(|id| id.to_string()),
-                        "executed_at": e.executed_at.to_rfc3339(),
-                        "duration_ms": e.duration_ms,
-                        "row_count": e.row_count,
-                        "success": e.success,
-                        "error": e.error,
-                        "source": e.source,
+                        "id": entry.id.to_string(),
+                        "sql": entry.sql,
+                        "connection_id": entry.connection_id.map(|id| id.to_string()),
+                        "executed_at": entry.executed_at.to_rfc3339(),
+                        "duration_ms": entry.duration_ms,
+                        "row_count": entry.row_count,
+                        "success": entry.success,
+                        "error": entry.error,
+                        "source": entry.source,
                     })
                 })
                 .collect();
 
-            println!(
+            writeln!(
+                out,
                 "{}",
                 serde_json::to_string_pretty(&records)
-                    .unwrap_or_else(|e| format!("{{\"error\": \"{e}\"}}"))
-            );
+                    .unwrap_or_else(|error| format!("{{\"error\": \"{error}\"}}"))
+            )
+            .ok();
         }
 
         OutputFormat::Csv => {
-            println!("id,sql,connection_id,executed_at,duration_ms,row_count,success,error,source");
-            for e in entries {
-                println!(
+            writeln!(
+                out,
+                "id,sql,connection_id,executed_at,duration_ms,row_count,success,error,source"
+            )
+            .ok();
+            for entry in entries {
+                writeln!(
+                    out,
                     "{}",
                     csv_row(&[
-                        &e.id.to_string(),
-                        &e.sql,
-                        &e.connection_id.map(|id| id.to_string()).unwrap_or_default(),
-                        &e.executed_at.to_rfc3339(),
-                        &e.duration_ms.to_string(),
-                        &e.row_count.map(|n| n.to_string()).unwrap_or_default(),
-                        if e.success { "true" } else { "false" },
-                        e.error.as_deref().unwrap_or(""),
-                        e.source.as_deref().unwrap_or(""),
+                        &entry.id.to_string(),
+                        &entry.sql,
+                        &entry
+                            .connection_id
+                            .map(|id| id.to_string())
+                            .unwrap_or_default(),
+                        &entry.executed_at.to_rfc3339(),
+                        &entry.duration_ms.to_string(),
+                        &entry
+                            .row_count
+                            .map(|count| count.to_string())
+                            .unwrap_or_default(),
+                        if entry.success { "true" } else { "false" },
+                        entry.error.as_deref().unwrap_or(""),
+                        entry.source.as_deref().unwrap_or(""),
                     ])
-                );
+                )
+                .ok();
             }
         }
 
         OutputFormat::Tsv => {
-            println!(
+            writeln!(
+                out,
                 "id\tsql\tconnection_id\texecuted_at\tduration_ms\trow_count\tsuccess\terror\tsource"
-            );
-            for e in entries {
-                println!(
+            )
+            .ok();
+            for entry in entries {
+                writeln!(
+                    out,
                     "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                    e.id,
-                    e.sql.replace('\t', " "),
-                    e.connection_id.map(|id| id.to_string()).unwrap_or_default(),
-                    e.executed_at.to_rfc3339(),
-                    e.duration_ms,
-                    e.row_count.map(|n| n.to_string()).unwrap_or_default(),
-                    e.success,
-                    e.error.as_deref().unwrap_or(""),
-                    e.source.as_deref().unwrap_or(""),
-                );
+                    entry.id,
+                    tsv_field(Some(&entry.sql)),
+                    entry
+                        .connection_id
+                        .map(|id| id.to_string())
+                        .unwrap_or_default(),
+                    entry.executed_at.to_rfc3339(),
+                    entry.duration_ms,
+                    entry
+                        .row_count
+                        .map(|count| count.to_string())
+                        .unwrap_or_default(),
+                    entry.success,
+                    tsv_field(Some(entry.error.as_deref().unwrap_or(""))),
+                    tsv_field(Some(entry.source.as_deref().unwrap_or(""))),
+                )
+                .ok();
             }
         }
     }
+
+    out
 }
 
 /// Print full details for a single history entry, including the complete SQL.
@@ -737,6 +774,42 @@ mod tests {
     }
 
     #[test]
+    fn json_preserves_duplicate_column_values() {
+        for (names, expected) in [
+            (&["x", "x"][..], json!({"x": 1, "x_2": 2})),
+            (&["x", "x", "x"][..], json!({"x": 1, "x_2": 2, "x_3": 3})),
+            (&["x", "x", "x_2"][..], json!({"x": 1, "x_3": 2, "x_2": 3})),
+        ] {
+            let mut result = statement(Vec::new());
+            result.columns = names
+                .iter()
+                .map(|&name| ColumnMeta {
+                    name: name.into(),
+                    data_type: "integer".into(),
+                })
+                .collect();
+
+            let original_columns: Vec<_> = names
+                .iter()
+                .map(|name| json!({"name": name, "data_type": "integer"}))
+                .collect();
+            let empty = statement_json(&result, 0);
+            assert_eq!(empty["rows"], json!([]));
+            assert_eq!(empty["columns"], json!(original_columns));
+
+            result.rows.push(Row {
+                values: Vec::new(),
+                cells: (1..=names.len()).map(|cell| json!(cell)).collect(),
+            });
+            let rendered = render(&execution(vec![result]), OutputFormat::Json);
+            let parsed: serde_json::Value =
+                serde_json::from_str(&rendered.stdout).expect("valid JSON output");
+            assert_eq!(parsed[0]["rows"], json!([expected]), "{names:?}");
+            assert_eq!(parsed[0]["columns"], json!(original_columns));
+        }
+    }
+
+    #[test]
     fn csv_and_tsv_keep_sql_null_distinct_from_the_text_null_and_empty() {
         let csv = render(&null_vs_text(), OutputFormat::Csv).stdout;
         assert_eq!(csv, "a,b\n,NULL\n\"\",7\n");
@@ -817,6 +890,26 @@ mod tests {
         assert!(
             rendered.stderr.contains("Error: boom")
                 && rendered.stderr.contains("Skipped: SELECT 2")
+        );
+    }
+
+    #[test]
+    fn empty_history_renders_structured_formats_without_prose() {
+        let json_output = render_history(&[], &OutputFormat::Json);
+        let parsed: serde_json::Value = serde_json::from_str(&json_output).unwrap();
+        assert_eq!(parsed, json!([]));
+
+        assert_eq!(
+            render_history(&[], &OutputFormat::Csv),
+            "id,sql,connection_id,executed_at,duration_ms,row_count,success,error,source\n"
+        );
+        assert_eq!(
+            render_history(&[], &OutputFormat::Tsv),
+            "id\tsql\tconnection_id\texecuted_at\tduration_ms\trow_count\tsuccess\terror\tsource\n"
+        );
+        assert_eq!(
+            render_history(&[], &OutputFormat::Table),
+            "No history entries.\n"
         );
     }
 }

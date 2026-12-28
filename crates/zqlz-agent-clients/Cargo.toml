@@ -13,8 +13,10 @@ anyhow.workspace = true
 dirs.workspace = true
 # canonical paths without Windows' `\\?\` prefix, which clients cannot launch
 dunce = "1.0"
+# edits a client's config in place: comments, trailing commas and layout stay as the user wrote them
+jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
 smol.workspace = true
-# preserve_order keeps other servers' keys in their original order when we rewrite a client's config
+# preserve_order writes our entry's keys in the order the client's docs use
 serde_json = { workspace = true, features = ["preserve_order"] }
 toml_edit.workspace = true
 

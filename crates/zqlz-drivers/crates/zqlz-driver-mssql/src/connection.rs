@@ -264,7 +264,11 @@ impl Connection for MssqlConnection {
     /// `%%physloc%%` is the physical location of a row, which tells duplicate
     /// rows in a keyless table apart. T-SQL limits the subquery with `TOP`
     /// rather than `LIMIT`, so this cannot use the shared row-identity helper.
-    fn single_row_dml_scope(&self, qualified_table: &str, where_clause: &str) -> SingleRowDmlScope {
+    async fn single_row_dml_scope(
+        &self,
+        qualified_table: &str,
+        where_clause: &str,
+    ) -> SingleRowDmlScope {
         SingleRowDmlScope::WhereClause(format!(
             "%%physloc%% IN (SELECT TOP 1 %%physloc%% FROM {qualified_table} WHERE {where_clause})"
         ))
@@ -1088,12 +1092,14 @@ pub(crate) fn column_data_to_value(col_data: ColumnData<'static>) -> Result<Valu
         ColumnData::DateTime2(Some(v)) => {
             let date = v.date();
             let time = v.time();
+            let increments_per_second = 10_u64.pow(u32::from(time.scale()));
             let dt = chrono::NaiveDateTime::new(
                 chrono::NaiveDate::from_ymd_opt(1, 1, 1).expect("0001-01-01 is a valid date")
                     + chrono::Duration::days(date.days() as i64),
                 chrono::NaiveTime::from_num_seconds_from_midnight_opt(
-                    (time.increments() / 10_000_000) as u32,
-                    ((time.increments() % 10_000_000) * 100) as u32,
+                    (time.increments() / increments_per_second) as u32,
+                    ((time.increments() % increments_per_second)
+                        * (1_000_000_000 / increments_per_second)) as u32,
                 )
                 .unwrap_or_default(),
             );

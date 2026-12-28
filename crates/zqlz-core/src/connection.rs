@@ -1,12 +1,15 @@
 //! Connection trait and transaction handling
 
 use crate::{
-    DriverCategory, ExplainConfig, QueryResult, Result, SchemaIntrospection, StatementResult,
-    TableType, Value, driver_category_from_driver_name,
+    DriverCategory, ExplainConfig, ObjectsPanelData, ObjectsPanelManifest, QueryResult, Result,
+    SchemaIntrospection, StatementResult, TableType, Value, driver_category_from_driver_name,
 };
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 /// Policy for formatting SQL bind placeholders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -257,6 +260,19 @@ pub struct DocumentCollectionInfo {
     pub change_stream_pre_and_post_images: Option<bool>,
 }
 
+impl DocumentCollectionInfo {
+    pub fn supports_change_streams(&self) -> bool {
+        Self::database_supports_change_streams(&self.database)
+            && self.collection_type != "timeseries"
+            && !self.name.starts_with("system.")
+    }
+
+    /// MongoDB refuses change streams on its internal databases; only a cluster-wide one works.
+    pub fn database_supports_change_streams(database: &str) -> bool {
+        !matches!(database, "admin" | "local" | "config")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentIndexInfo {
     pub database: String,
@@ -288,6 +304,66 @@ pub struct DocumentGridFsBucketInfo {
     pub file_count: Option<u64>,
     pub size_bytes: Option<u64>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridFsFileInfo {
+    pub id: String,
+    pub id_json: serde_json::Value,
+    pub filename: String,
+    pub length: u64,
+    pub chunk_size: u32,
+    pub upload_date: Option<String>,
+    pub content_type: Option<String>,
+    pub metadata: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridFsListRequest {
+    pub database: String,
+    pub bucket: String,
+    pub filename_filter: Option<String>,
+    pub limit: Option<u64>,
+    pub skip: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridFsListResponse {
+    pub files: Vec<GridFsFileInfo>,
+    pub total_count: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridFsUploadRequest {
+    pub database: String,
+    pub bucket: String,
+    pub filename: String,
+    pub local_path: PathBuf,
+    pub chunk_size_bytes: Option<u32>,
+    pub metadata: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridFsDownloadRequest {
+    pub database: String,
+    pub bucket: String,
+    pub file_id: serde_json::Value,
+    pub destination_path: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridFsDeleteRequest {
+    pub database: String,
+    pub bucket: String,
+    pub file_id: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridFsTransferProgress {
+    pub bytes_transferred: u64,
+    pub total_bytes: Option<u64>,
+}
+
+pub type GridFsProgressCallback = Arc<dyn Fn(GridFsTransferProgress) + Send + Sync>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentAdminObjectInfo {
@@ -339,11 +415,20 @@ pub struct DocumentSaveRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentGetRequest {
+    pub database: String,
+    pub collection: String,
+    pub id_json: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentReplaceRequest {
     pub database: String,
     pub collection: String,
     pub id_json: String,
     pub document_json: String,
+    /// The document as it was read. The replace refuses when it has changed since.
+    pub expected_json: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -382,6 +467,38 @@ pub struct DocumentInferredField {
     pub types: Vec<String>,
     pub occurrence_count: u64,
     pub is_required: bool,
+    #[serde(default)]
+    pub type_counts: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub sample_size: u64,
+}
+
+impl DocumentInferredField {
+    pub fn prevalence_percent(&self) -> f64 {
+        if self.sample_size == 0 {
+            return 0.0;
+        }
+        self.occurrence_count as f64 / self.sample_size as f64 * 100.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentCollectionValidator {
+    pub database: String,
+    pub collection: String,
+    pub validator_json: Option<serde_json::Value>,
+    pub validation_level: Option<String>,
+    pub validation_action: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentCollectionValidatorUpdate {
+    pub database: String,
+    pub collection: String,
+    /// An empty object clears the validator; `None` leaves it unchanged.
+    pub validator_json: Option<serde_json::Value>,
+    pub validation_level: Option<String>,
+    pub validation_action: Option<String>,
 }
 
 /// Capability trait for document stores.
@@ -395,8 +512,43 @@ pub trait DocumentStore: Send + Sync {
             ..Default::default()
         })
     }
+    async fn list_gridfs_files(&self, _request: GridFsListRequest) -> Result<GridFsListResponse> {
+        Err(crate::ZqlzError::NotSupported("GridFS file listing".into()))
+    }
+    async fn upload_gridfs_file(
+        &self,
+        _request: GridFsUploadRequest,
+        _cancel: Arc<AtomicBool>,
+        _on_progress: Option<GridFsProgressCallback>,
+    ) -> Result<GridFsFileInfo> {
+        Err(crate::ZqlzError::NotSupported("GridFS file upload".into()))
+    }
+    async fn download_gridfs_file(
+        &self,
+        _request: GridFsDownloadRequest,
+        _cancel: Arc<AtomicBool>,
+        _on_progress: Option<GridFsProgressCallback>,
+    ) -> Result<u64> {
+        Err(crate::ZqlzError::NotSupported("GridFS file download".into()))
+    }
+    async fn delete_gridfs_file(&self, _request: GridFsDeleteRequest) -> Result<()> {
+        Err(crate::ZqlzError::NotSupported("GridFS file deletion".into()))
+    }
+    fn objects_panel_from_snapshot(
+        &self,
+        objects: &DocumentDatabaseObjects,
+    ) -> (ObjectsPanelData, ObjectsPanelManifest);
     async fn query_documents(&self, request: DocumentQueryRequest) -> Result<QueryResult>;
+    async fn count_documents(
+        &self,
+        database: &str,
+        collection: &str,
+        filter_json: Option<&str>,
+    ) -> Result<u64>;
+    async fn is_document_view(&self, database: &str, collection: &str) -> Result<bool>;
     async fn aggregate_documents(&self, request: DocumentAggregateRequest) -> Result<QueryResult>;
+    /// The whole document with `id_json` as canonical Extended JSON, so no type is lost.
+    async fn get_document(&self, request: DocumentGetRequest) -> Result<String>;
     async fn insert_document(&self, request: DocumentSaveRequest) -> Result<Value>;
     async fn replace_document(&self, request: DocumentReplaceRequest) -> Result<()>;
     async fn update_document_cell(&self, request: DocumentCellUpdateRequest) -> Result<()>;
@@ -408,6 +560,23 @@ pub trait DocumentStore: Send + Sync {
         &self,
         request: DocumentSchemaSampleRequest,
     ) -> Result<Vec<DocumentInferredField>>;
+    async fn get_collection_validator(
+        &self,
+        _database: &str,
+        _collection: &str,
+    ) -> Result<DocumentCollectionValidator> {
+        Err(crate::ZqlzError::NotImplemented(
+            "Read collection validator".into(),
+        ))
+    }
+    async fn set_collection_validator(
+        &self,
+        _request: DocumentCollectionValidatorUpdate,
+    ) -> Result<()> {
+        Err(crate::ZqlzError::NotImplemented(
+            "Update collection validator".into(),
+        ))
+    }
 }
 
 /// SQL object name with an optional namespace qualifier.
@@ -1102,6 +1271,11 @@ pub trait Connection: Send + Sync {
         ExplainConfig::default()
     }
 
+    /// Explain a command without SQL text rewriting. SQL drivers use `explain_config`.
+    async fn explain_command(&self, _command: &str, _analyze: bool) -> Option<Result<QueryResult>> {
+        None
+    }
+
     /// Return the parser kind to use for EXPLAIN output.
     fn explain_parser_kind(&self) -> ExplainParserKind {
         ExplainParserKind::None
@@ -1454,7 +1628,7 @@ pub trait Connection: Send + Sync {
     /// Only [`RowIdentifier::FullRow`] statements need this: a key already
     /// matches at most one row. `qualified_table` must be quoted for this
     /// dialect, and `where_clause` is the keyless match this narrows.
-    fn single_row_dml_scope(
+    async fn single_row_dml_scope(
         &self,
         _qualified_table: &str,
         _where_clause: &str,
@@ -1495,7 +1669,7 @@ pub trait Connection: Send + Sync {
         let table = self.render_table_reference(&request.table_name);
         let scope = match &request.row_identifier {
             RowIdentifier::FullRow(_) => {
-                self.single_row_dml_scope(&table, &where_clause)
+                self.single_row_dml_scope(&table, &where_clause).await
             }
             _ => SingleRowDmlScope::Unsupported,
         };

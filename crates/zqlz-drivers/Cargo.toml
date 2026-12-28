@@ -15,6 +15,7 @@ mssql = ["dep:zqlz-driver-mssql"]
 duckdb = ["dep:zqlz-driver-duckdb"]
 mongodb = ["dep:zqlz-driver-mongodb"]
 clickhouse = ["dep:zqlz-driver-clickhouse"]
+test-support = ["zqlz-driver-sqlite?/test-support"]
 all-drivers = ["postgres", "mysql", "sqlite", "turso", "redis", "mssql", "duckdb", "mongodb", "clickhouse"]
 
 [dependencies]

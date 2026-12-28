@@ -4,6 +4,8 @@
 //! a [`Paths`] so tests run against a temp dir instead of the real home.
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use jsonc_parser::ParseOptions;
+use jsonc_parser::cst::{CstInputValue, CstRootNode};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -273,20 +275,35 @@ struct Existing {
     args: Vec<String>,
 }
 
-fn read_json(path: &Path) -> Result<Option<Map<String, Value>>> {
+fn read_json(path: &Path) -> Result<Option<CstRootNode>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
     };
-    if text.trim().is_empty() {
-        return Ok(Some(Map::new()));
+    parse_json(&text, path).map(Some)
+}
+
+/// Accepts the comments and trailing commas that Zed and VS Code allow, and nothing looser.
+fn parse_json(text: &str, path: &Path) -> Result<CstRootNode> {
+    let options = ParseOptions {
+        allow_comments: true,
+        allow_trailing_commas: true,
+        allow_loose_object_property_names: false,
+        allow_missing_commas: false,
+        allow_single_quoted_strings: false,
+        allow_hexadecimal_numbers: false,
+        allow_unary_plus_numbers: false,
+        allow_bare_decimal_point_numbers: false,
+        allow_non_finite_numbers: false,
+        allow_extended_string_escapes: false,
+    };
+    let root = CstRootNode::parse(text, &options)
+        .map_err(|error| anyhow!("could not parse {}: {error}", path.display()))?;
+    if root.value().is_some() && root.object_value().is_none() {
+        bail!("{} is not a JSON object", path.display());
     }
-    match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(map)) => Ok(Some(map)),
-        Ok(_) => bail!("{} is not a JSON object", path.display()),
-        Err(error) => Err(anyhow!("could not parse {}: {error}", path.display())),
-    }
+    Ok(root)
 }
 
 fn read_toml(path: &Path) -> Result<Option<toml_edit::DocumentMut>> {
@@ -308,8 +325,10 @@ fn existing_entry(client: Client, paths: &Paths) -> Result<Option<Existing>> {
                 return Ok(None);
             };
             let Some(entry) = root
-                .get(root_key)
+                .object_value()
+                .and_then(|root| root.object_value(root_key))
                 .and_then(|servers| servers.get(SERVER_KEY))
+                .and_then(|entry| entry.to_serde_value())
             else {
                 return Ok(None);
             };
@@ -403,10 +422,12 @@ pub fn connect(client: Client, paths: &Paths, zqlz: &Path) -> Result<ConnectOutc
     let path = config_file(client, paths);
     match format(client) {
         Format::Json { root_key, entry } => {
-            let mut root = read_json(&path)?.unwrap_or_default();
-            json_servers(&mut root, root_key, &path)?
-                .insert(SERVER_KEY.to_owned(), entry(&command));
-            write_json(&path, &root)?;
+            let root = match read_json(&path)? {
+                Some(root) => root,
+                None => parse_json("", &path)?,
+            };
+            set_json_entry(&root, root_key, &entry(&command), &path)?;
+            write_atomic(&path, &root.to_string())?;
         }
         Format::Toml => {
             let mut document = read_toml(&path)?.unwrap_or_default();
@@ -437,14 +458,19 @@ pub fn remove(client: Client, paths: &Paths) -> Result<bool> {
     let path = config_file(client, paths);
     match format(client) {
         Format::Json { root_key, .. } => {
-            let mut root = read_json(&path)?.unwrap_or_default();
-            let removed = json_servers(&mut root, root_key, &path)?
-                .shift_remove(SERVER_KEY)
-                .is_some();
-            if removed {
-                write_json(&path, &root)?;
-            }
-            Ok(removed)
+            let Some(root) = read_json(&path)? else {
+                return Ok(false);
+            };
+            let Some(entry) = root
+                .object_value()
+                .and_then(|root| root.object_value(root_key))
+                .and_then(|servers| servers.get(SERVER_KEY))
+            else {
+                return Ok(false);
+            };
+            entry.remove();
+            write_atomic(&path, &root.to_string())?;
+            Ok(true)
         }
         Format::Toml => {
             let mut document = read_toml(&path)?.unwrap_or_default();
@@ -490,15 +516,48 @@ fn codex_entry(command: &str) -> toml_edit::Item {
     toml_edit::Item::Table(table)
 }
 
-fn json_servers<'a>(
-    root: &'a mut Map<String, Value>,
-    root_key: &str,
-    path: &Path,
-) -> Result<&'a mut Map<String, Value>> {
-    root.entry(root_key)
-        .or_insert_with(|| Value::Object(Map::new()))
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("`{root_key}` in {} is not an object", path.display()))
+/// Adds our entry, or corrects the one that is there without dropping what the user added to it.
+fn set_json_entry(root: &CstRootNode, root_key: &str, entry: &Value, path: &Path) -> Result<()> {
+    let servers = root
+        .object_value_or_create()
+        .and_then(|root| root.object_value_or_create(root_key))
+        .ok_or_else(|| anyhow!("`{root_key}` in {} is not an object", path.display()))?;
+    let Some(existing) = servers.get(SERVER_KEY) else {
+        servers.append(SERVER_KEY, json_input(entry));
+        return Ok(());
+    };
+    let (Some(existing_fields), Value::Object(fields)) = (existing.object_value(), entry) else {
+        existing.set_value(json_input(entry));
+        return Ok(());
+    };
+    for (name, value) in fields {
+        match existing_fields.get(name) {
+            None => {
+                existing_fields.append(name, json_input(value));
+            }
+            Some(field) if name != "env" && field.to_serde_value().as_ref() != Some(value) => {
+                field.set_value(json_input(value));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn json_input(value: &Value) -> CstInputValue {
+    match value {
+        Value::Null => CstInputValue::Null,
+        Value::Bool(value) => CstInputValue::Bool(*value),
+        Value::Number(number) => CstInputValue::Number(number.to_string()),
+        Value::String(text) => CstInputValue::String(text.clone()),
+        Value::Array(values) => CstInputValue::Array(values.iter().map(json_input).collect()),
+        Value::Object(fields) => CstInputValue::Object(
+            fields
+                .iter()
+                .map(|(name, value)| (name.clone(), json_input(value)))
+                .collect(),
+        ),
+    }
 }
 
 fn run_claude(binary: &Path, args: &[&str]) -> Result<()> {
@@ -515,12 +574,6 @@ fn run_claude(binary: &Path, args: &[&str]) -> Result<()> {
         );
     }
     Ok(())
-}
-
-fn write_json(path: &Path, root: &Map<String, Value>) -> Result<()> {
-    let mut text = serde_json::to_string_pretty(root).context("serializing config")?;
-    text.push('\n');
-    write_atomic(path, &text)
 }
 
 /// Writes through symlinks, keeps permissions, and leaves a one-time `.zqlz-backup`.
@@ -767,6 +820,93 @@ mod tests {
             assert_eq!(fs::read_to_string(&file)?, "{ // comment\n \"a\": 1,, }");
             assert!(!sibling_with_suffix(&file, ".tmp").exists());
             assert!(!sibling_with_suffix(&file, ".zqlz-backup").exists());
+        }
+        Ok(())
+    }
+
+    const COMMENTED_ZED_SETTINGS: &str = r#"// Zed settings
+//
+// For information on how to configure Zed, see the Zed documentation
+{
+  "theme": "One Dark", // dark is easier on the eyes
+  /* servers I use every day */
+  "context_servers": {
+    // local docs
+    "docs": { "command": "node",   "args": ["docs.js"] },
+  },
+  "vim_mode": true,
+}
+"#;
+
+    #[test]
+    fn commented_config_is_read_and_edited_in_place() -> Result<()> {
+        for original in [
+            COMMENTED_ZED_SETTINGS.to_owned(),
+            COMMENTED_ZED_SETTINGS.replace('\n', "\r\n"),
+        ] {
+            let (_dir, paths) = fixture(Client::Zed)?;
+            let file = config_file(Client::Zed, &paths);
+            fs::write(&file, &original)?;
+
+            assert_eq!(status(Client::Zed, &paths, &zqlz())?, Status::NotConnected);
+            assert_eq!(
+                connect(Client::Zed, &paths, &zqlz())?,
+                ConnectOutcome::Connected
+            );
+            assert_eq!(status(Client::Zed, &paths, &zqlz())?, Status::Connected);
+
+            let connected = fs::read_to_string(&file)?;
+            let mut kept = connected.lines();
+            for line in original.lines() {
+                assert!(kept.any(|other| other == line), "{line:?} in {connected}");
+            }
+            assert_eq!(original.contains("\r\n"), connected.contains("\r\n"));
+
+            assert!(remove(Client::Zed, &paths)?);
+            assert_eq!(fs::read_to_string(&file)?, original);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reconnecting_keeps_what_the_user_added_to_our_entry() -> Result<()> {
+        let (_dir, paths) = fixture(Client::VsCode)?;
+        let file = config_file(Client::VsCode, &paths);
+        fs::write(
+            &file,
+            r#"{
+  "servers": {
+    "zqlz": {
+      "command": "/old/zqlz", // moved
+      "args": ["mcp"],
+      "env": { "RUST_LOG": "debug" }
+    }
+  }
+}"#,
+        )?;
+
+        assert_eq!(status(Client::VsCode, &paths, &zqlz())?, Status::Stale);
+        assert_eq!(
+            connect(Client::VsCode, &paths, &zqlz())?,
+            ConnectOutcome::Updated
+        );
+
+        assert_eq!(status(Client::VsCode, &paths, &zqlz())?, Status::Connected);
+        let text = fs::read_to_string(&file)?;
+        assert!(text.contains("// moved"), "{text}");
+        assert!(text.contains(r#""env": { "RUST_LOG": "debug" }"#), "{text}");
+        assert!(text.contains(r#""type": "stdio""#), "{text}");
+        Ok(())
+    }
+
+    #[test]
+    fn servers_of_another_shape_are_refused_without_writing() -> Result<()> {
+        let (_dir, paths) = fixture(Client::Zed)?;
+        let file = config_file(Client::Zed, &paths);
+        for original in ["{ \"context_servers\": [] } // mine", "[] // mine"] {
+            fs::write(&file, original)?;
+            assert!(connect(Client::Zed, &paths, &zqlz()).is_err());
+            assert_eq!(fs::read_to_string(&file)?, original);
         }
         Ok(())
     }

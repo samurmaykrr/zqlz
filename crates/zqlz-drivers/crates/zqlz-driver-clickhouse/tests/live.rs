@@ -1771,7 +1771,7 @@ async fn one_of_several_equal_rows_can_be_deleted() {
     let table = format!("{}.copies", server.database);
     let delete = async |key: i64, text: &str| {
         let condition = "k = ? AND v = ?";
-        let scope = server.connection.single_row_dml_scope(&table, condition);
+        let scope = server.connection.single_row_dml_scope(&table, condition).await;
         let (condition, suffix) = scope.apply(condition);
         server
             .connection

@@ -10,8 +10,8 @@ pub fn parse_mongodb_explain_result(raw_output: &QueryResult) -> Option<QueryPla
     let query_planner = explain.get("queryPlanner").unwrap_or(&explain);
     let winning_plan = explain
         .pointer("/executionStats/executionStages")
-        .or_else(|| query_planner.pointer("/winningPlan"))
-        .or_else(|| query_planner.pointer("/winningPlan/queryPlan"))?;
+        .or_else(|| query_planner.pointer("/winningPlan/queryPlan"))
+        .or_else(|| query_planner.get("winningPlan"))?;
     let mut root = parse_mongodb_plan_node(winning_plan)?;
     if let Some(namespace) = query_planner
         .get("namespace")
@@ -48,8 +48,8 @@ fn parse_mongodb_aggregate_stage(stage: &serde_json::Value) -> Option<PlanNode> 
         let query_planner = cursor.get("queryPlanner")?;
         let plan_value = cursor
             .pointer("/executionStats/executionStages")
-            .or_else(|| query_planner.pointer("/winningPlan"))
-            .or_else(|| query_planner.pointer("/winningPlan/queryPlan"))?;
+            .or_else(|| query_planner.pointer("/winningPlan/queryPlan"))
+            .or_else(|| query_planner.get("winningPlan"))?;
         let mut node = parse_mongodb_plan_node(plan_value)?;
         if let Some(namespace) = query_planner
             .get("namespace")
@@ -76,6 +76,11 @@ fn parse_mongodb_aggregate_stage(stage: &serde_json::Value) -> Option<PlanNode> 
 
 fn query_result_first_row_json(raw_output: &QueryResult) -> Option<serde_json::Value> {
     let row = raw_output.rows.first()?;
+    if let ([column], [zqlz_core::Value::Json(plan)]) = (row.columns(), row.values.as_slice())
+        && column == "plan"
+    {
+        return Some(plan.clone());
+    }
     let mut object = serde_json::Map::new();
     for (column, value) in row.columns().iter().zip(row.values.iter()) {
         object.insert(column.clone(), value.to_json_value());
@@ -192,6 +197,27 @@ mod tests {
     use super::*;
     use uuid::Uuid;
     use zqlz_core::{ColumnMeta, Row, Value};
+
+    #[test]
+    fn mongodb_native_explain_json_preserves_execution_statistics() {
+        let result = QueryResult {
+            rows: vec![Row::new(
+                vec!["plan".into()],
+                vec![Value::Json(serde_json::json!({
+                    "queryPlanner": {"namespace": "app.orders"},
+                    "executionStats": {
+                        "executionTimeMillis": 12,
+                        "executionStages": {"stage": "COLLSCAN", "nReturned": 3}
+                    }
+                }))],
+            )],
+            ..QueryResult::empty()
+        };
+
+        let plan = parse_mongodb_explain_result(&result).expect("parsed plan");
+        assert_eq!(plan.execution_time_ms, Some(12.0));
+        assert_eq!(plan.root.rows, Some(3));
+    }
 
     #[test]
     fn mongodb_explain_query_result_builds_visual_plan_tree() {

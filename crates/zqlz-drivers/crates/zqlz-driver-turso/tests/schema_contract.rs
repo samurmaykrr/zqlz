@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use zqlz_core::{Connection, ConnectionConfig, DatabaseDriver, ForeignKeyAction};
+use zqlz_core::{Connection, ConnectionConfig, DatabaseDriver, ForeignKeyAction, SqlObjectName};
 use zqlz_driver_turso::TursoDriver;
 use zqlz_schema_engine::contract::{ContractExpectations, run_schema_contract};
 
@@ -103,6 +103,24 @@ async fn turso_satisfies_schema_contract() {
     let fk = orders.foreign_keys.first().expect("one foreign key");
     assert_eq!(fk.on_delete, ForeignKeyAction::Cascade);
 
+    let untracked = connection
+        .export_sequence_current_value(&SqlObjectName::new("contract_orders"), "id")
+        .await;
+    exec(&connection, "DROP TABLE IF EXISTS contract_sequence").await;
+    exec(
+        &connection,
+        "CREATE TABLE contract_sequence (id INTEGER PRIMARY KEY AUTOINCREMENT)",
+    )
+    .await;
+    exec(&connection, "INSERT INTO contract_sequence VALUES (17)").await;
+    let tracked = connection
+        .export_sequence_current_value(&SqlObjectName::new("contract_sequence"), "id")
+        .await;
+
+    exec(&connection, "DROP TABLE IF EXISTS contract_sequence").await;
     exec(&connection, "DROP TABLE IF EXISTS contract_orders").await;
     exec(&connection, "DROP TABLE IF EXISTS contract_customers").await;
+
+    assert_eq!(untracked.expect("read untracked sequence"), None);
+    assert_eq!(tracked.expect("read tracked sequence"), Some(17));
 }

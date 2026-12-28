@@ -2,8 +2,8 @@
 //! maintenance, backup and attached databases.
 //!
 //! These take any [`Connection`] rather than `SqliteConnection` because the app only
-//! holds connections as trait objects. They block while SQLite works, so run them off
-//! the UI thread.
+//! holds connections as trait objects. Some also read or move files, so run them off the
+//! UI thread.
 
 use std::path::Path;
 

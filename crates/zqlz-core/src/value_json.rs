@@ -4,6 +4,8 @@
 //! "NULL", arrays as "[2 items]" and bytes as "<4 bytes>", so a consumer cannot
 //! tell NULL from the string 'NULL' or read an array at all.
 
+use std::collections::{HashMap, HashSet, hash_map::Entry};
+
 use serde_json::{Number, Value as Json};
 
 use crate::Value;
@@ -15,6 +17,32 @@ const MAX_BYTES_IN_CELL: usize = 4096;
 /// (the MCP clients, `jq`) parses numbers as doubles, so wider BIGINTs would
 /// silently lose digits.
 const MAX_SAFE_JSON_INT: i64 = (1 << 53) - 1;
+
+/// Assign JSON object keys in column order. Keep each name's first occurrence
+/// and suffix duplicates with the next number (starting at 2) not already used
+/// by an explicit column name.
+pub fn json_column_keys<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let names: Vec<_> = names.into_iter().collect();
+    let reserved: HashSet<_> = names.iter().copied().collect();
+    let mut next_suffix = HashMap::new();
+    names
+        .into_iter()
+        .map(|name| match next_suffix.entry(name) {
+            Entry::Vacant(entry) => {
+                entry.insert(2usize);
+                name.to_owned()
+            }
+            Entry::Occupied(mut entry) => loop {
+                let suffix = entry.get_mut();
+                let key = format!("{name}_{suffix}");
+                *suffix += 1;
+                if !reserved.contains(key.as_str()) {
+                    break key;
+                }
+            },
+        })
+        .collect()
+}
 
 impl Value {
     /// Typed JSON for responses to agents and the CLI.

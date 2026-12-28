@@ -195,6 +195,46 @@ fn single_transaction_rolls_back_when_a_statement_fails() {
 }
 
 #[test]
+fn single_transaction_exits_non_zero_when_the_commit_fails() {
+    let sandbox = Sandbox::new();
+    sandbox.set_access("auto");
+    let out = sandbox.query(
+        &[],
+        "CREATE TABLE parent (id INTEGER PRIMARY KEY); CREATE TABLE child \
+         (parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)",
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+
+    let out = sandbox.query(
+        &["-f", "json", "--single-transaction"],
+        "INSERT INTO child VALUES (42)",
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(parsed[1]["sql"], "COMMIT", "{parsed}");
+    assert!(
+        parsed[1]["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("FOREIGN KEY")),
+        "{parsed}"
+    );
+    assert_eq!(parsed[0]["warnings"], serde_json::json!([]), "{parsed}");
+
+    let out = sandbox.query(&["-f", "json"], "SELECT COUNT(*) AS n FROM child");
+    let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(parsed[0]["rows"][0]["n"], 0, "{parsed}");
+
+    let out = sandbox.query(
+        &["--single-transaction"],
+        "INSERT INTO parent VALUES (1); INSERT INTO child VALUES (1)",
+    );
+    assert!(out.status.success(), "{}", text(&out.stdout));
+    let out = sandbox.query(&["-f", "json"], "SELECT COUNT(*) AS n FROM child");
+    let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(parsed[0]["rows"][0]["n"], 1, "{parsed}");
+}
+
+#[test]
 fn a_read_in_a_single_transaction_keeps_the_read_only_guard() {
     let sandbox = Sandbox::new();
     sandbox.set_access("read_only");
@@ -282,6 +322,42 @@ fn agent_access_governs_the_cli_like_it_governs_mcp() {
 }
 
 #[test]
+fn history_tsv_keeps_each_entry_on_one_line() {
+    let sandbox = Sandbox::new();
+    let db = sandbox.storage();
+    db.execute_batch(
+        "CREATE TABLE query_history (id TEXT PRIMARY KEY, connection_id TEXT,
+         query_text TEXT NOT NULL, executed_at TEXT NOT NULL, duration_ms INTEGER,
+         row_count INTEGER, success INTEGER NOT NULL, error TEXT, source TEXT);
+         INSERT INTO query_history (id, query_text, executed_at, row_count, success)
+         VALUES ('00000000-0000-0000-0000-000000000001', 'SELECT 1', '2026-12-01T00:00:00Z', 1, 1);",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO query_history (id, query_text, executed_at, success, error, source)
+         VALUES ('00000000-0000-0000-0000-000000000002', ?1, '2026-12-02T00:00:00Z', 0, ?2, ?3)",
+        [
+            "SELECT\n\tmissing\r\nFROM t",
+            "error\r\nnear\tmissing",
+            "source\\name",
+        ],
+    )
+    .unwrap();
+
+    let out = sandbox.run(&["history", "list", "-f", "tsv"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(
+        text(&out.stdout),
+        concat!(
+            "id\tsql\tconnection_id\texecuted_at\tduration_ms\trow_count\tsuccess\terror\tsource\n",
+            "00000000-0000-0000-0000-000000000002\tSELECT\\n\\tmissing\\r\\nFROM t\t\t",
+            "2026-12-02T00:00:00+00:00\t0\t\tfalse\terror\\r\\nnear\\tmissing\tsource\\\\name\n",
+            "00000000-0000-0000-0000-000000000001\tSELECT 1\t\t2026-12-01T00:00:00+00:00\t0\t1\ttrue\t\t\n",
+        )
+    );
+}
+
+#[test]
 fn history_of_hidden_connections_and_paused_agents_stays_private() {
     let sandbox = Sandbox::new();
     let id = sandbox.connection_id("t");
@@ -327,6 +403,79 @@ fn history_of_hidden_connections_and_paused_agents_stays_private() {
     }
     sandbox.set_setting("agents_paused", "false");
     assert!(sandbox.query(&[], "SELECT 1 AS one").status.success());
+}
+
+#[test]
+fn empty_history_respects_output_format() {
+    let sandbox = Sandbox::new();
+    let db = sandbox.storage();
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS query_history (id TEXT PRIMARY KEY, connection_id TEXT, \
+         query_text TEXT NOT NULL, executed_at TEXT NOT NULL, duration_ms INTEGER, \
+         row_count INTEGER, success INTEGER NOT NULL, error TEXT, source TEXT)",
+        [],
+    )
+    .unwrap();
+
+    let json_output = sandbox.run(&[
+        "history",
+        "list",
+        "--search",
+        "zz_nonexistent",
+        "--format",
+        "json",
+    ]);
+    assert!(
+        json_output.status.success(),
+        "{}",
+        text(&json_output.stderr)
+    );
+    let parsed: serde_json::Value = serde_json::from_slice(&json_output.stdout)
+        .unwrap_or_else(|error| panic!("invalid JSON ({error}): {}", text(&json_output.stdout)));
+    assert_eq!(parsed, serde_json::json!([]));
+
+    let csv_output = sandbox.run(&[
+        "history",
+        "list",
+        "--search",
+        "zz_nonexistent",
+        "--format",
+        "csv",
+    ]);
+    assert!(csv_output.status.success(), "{}", text(&csv_output.stderr));
+    assert_eq!(
+        text(&csv_output.stdout),
+        "id,sql,connection_id,executed_at,duration_ms,row_count,success,error,source\n"
+    );
+
+    let tsv_output = sandbox.run(&[
+        "history",
+        "list",
+        "--search",
+        "zz_nonexistent",
+        "--format",
+        "tsv",
+    ]);
+    assert!(tsv_output.status.success(), "{}", text(&tsv_output.stderr));
+    assert_eq!(
+        text(&tsv_output.stdout),
+        "id\tsql\tconnection_id\texecuted_at\tduration_ms\trow_count\tsuccess\terror\tsource\n"
+    );
+
+    let table_output = sandbox.run(&[
+        "history",
+        "list",
+        "--search",
+        "zz_nonexistent",
+        "--format",
+        "table",
+    ]);
+    assert!(
+        table_output.status.success(),
+        "{}",
+        text(&table_output.stderr)
+    );
+    assert_eq!(text(&table_output.stdout), "No history entries.\n");
 }
 
 #[test]

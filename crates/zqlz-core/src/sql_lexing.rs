@@ -18,12 +18,15 @@ pub struct SqlProtectedRange {
 /// whitespace, no dollar quoting (so `$$` can be a `DELIMITER`), and no `[bracket]` identifiers.
 /// ClickHouse has backslash escapes in strings and quoted names, `# ` and `#!` comments, nested
 /// block comments, and `[arrays]` where others have `[bracket]` identifiers.
+/// SQLite treats backslashes in single-quoted strings as literal.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SqlLexDialect {
     #[default]
     Standard,
     MySql,
     ClickHouse,
+    Postgres,
+    Sqlite,
 }
 
 impl SqlLexDialect {
@@ -33,6 +36,12 @@ impl SqlLexDialect {
             Self::MySql
         } else if profile.eq_ignore_ascii_case("clickhouse") {
             Self::ClickHouse
+        } else if profile.eq_ignore_ascii_case("postgres")
+            || profile.eq_ignore_ascii_case("postgresql")
+        {
+            Self::Postgres
+        } else if profile.eq_ignore_ascii_case("sqlite") {
+            Self::Sqlite
         } else {
             Self::Standard
         }
@@ -133,6 +142,7 @@ fn protected_ranges(
     let mut index = 0usize;
     let mysql = dialect == SqlLexDialect::MySql;
     let clickhouse = dialect == SqlLexDialect::ClickHouse;
+    let backslash_escapes = dialect != SqlLexDialect::Sqlite;
 
     while index < bytes.len() {
         match bytes[index] {
@@ -163,7 +173,7 @@ fn protected_ranges(
                     && bytes.get(index + 1) == Some(&b'\'')
                     && !is_identifier_tail(bytes.get(index.wrapping_sub(1)).copied()) =>
             {
-                let end = skip_single_quoted_sql_string(bytes, index + 2);
+                let end = skip_single_quoted_sql_string(bytes, index + 2, backslash_escapes);
                 ranges.push(SqlProtectedRange {
                     start: index,
                     end,
@@ -172,7 +182,7 @@ fn protected_ranges(
                 index = end;
             }
             b'\'' => {
-                let end = skip_single_quoted_sql_string(bytes, index + 1);
+                let end = skip_single_quoted_sql_string(bytes, index + 1, backslash_escapes);
                 ranges.push(SqlProtectedRange {
                     start: index,
                     end,
@@ -213,7 +223,8 @@ fn protected_ranges(
                 index = end;
             }
             b'/' if bytes.get(index + 1) == Some(&b'*') => {
-                let end = if clickhouse {
+                let end = if matches!(dialect, SqlLexDialect::ClickHouse | SqlLexDialect::Postgres)
+                {
                     skip_nested_block_comment(bytes, index + 2)
                 } else {
                     skip_block_comment(bytes, index + 2)
@@ -1346,12 +1357,12 @@ fn advance_position(character: char, line: &mut usize, column: &mut usize) {
     }
 }
 
-fn skip_single_quoted_sql_string(bytes: &[u8], mut index: usize) -> usize {
+fn skip_single_quoted_sql_string(bytes: &[u8], mut index: usize, backslash_escapes: bool) -> usize {
     while index < bytes.len() {
         if bytes[index] == b'\'' {
             if bytes.get(index + 1) == Some(&b'\'') {
                 index += 2;
-            } else if bytes.get(index.wrapping_sub(1)) == Some(&b'\\') {
+            } else if backslash_escapes && bytes.get(index.wrapping_sub(1)) == Some(&b'\\') {
                 index += 1;
             } else {
                 return index + 1;
@@ -2222,6 +2233,64 @@ SELECT 99;"#;
         assert_eq!(
             SqlLexDialect::from_profile("ClickHouse"),
             SqlLexDialect::ClickHouse
+        );
+    }
+
+    #[test]
+    fn postgres_nested_block_comments_do_not_split_statements() {
+        let sql = "SELECT 1 /* outer /* inner */ ; still a comment */; SELECT 2;";
+        for profile in ["postgres", "PostgreSQL"] {
+            assert_eq!(
+                split_sql_statements_for_dialect(
+                    sql,
+                    SqlLexDialect::from_profile_id(Some(profile))
+                ),
+                [
+                    "SELECT 1 /* outer /* inner */ ; still a comment */",
+                    "SELECT 2"
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn postgres_nested_block_comments_remain_protected_until_the_outer_close_or_eof() {
+        let dialect = SqlLexDialect::from_profile("postgresql");
+        assert!(
+            split_sql_statements_for_dialect("/* outer /* middle /* inner */ ; */ ; */;", dialect)
+                .is_empty()
+        );
+        let sql = "SELECT 1 /* outer /* inner */ ; SELECT 2;";
+        assert_eq!(split_sql_statements_for_dialect(sql, dialect), [sql]);
+    }
+
+    #[test]
+    fn sqlite_and_mysql_block_comments_end_at_the_first_close() {
+        let sql = "SELECT 1 /* literal /* opener */; SELECT 2;";
+        for profile in ["sqlite", "mysql"] {
+            assert_eq!(
+                split_sql_statements_for_dialect(sql, SqlLexDialect::from_profile(profile)),
+                ["SELECT 1 /* literal /* opener */", "SELECT 2"]
+            );
+        }
+    }
+
+    #[test]
+    fn sqlite_single_quoted_strings_treat_backslashes_as_literal() {
+        let sqlite = SqlLexDialect::from_profile_id(Some("sqlite"));
+        let sql = r"SELECT 'ends with \'; SELECT 2;";
+        assert_eq!(
+            split_sql_statements_for_dialect(sql, sqlite),
+            [r"SELECT 'ends with \'", "SELECT 2"]
+        );
+        assert_eq!(split_sql_statements(sql), [sql]);
+        assert_eq!(
+            split_sql_statements_for_dialect(r"SELECT 'it\''s; fine\'; SELECT '';", sqlite),
+            [r"SELECT 'it\''s; fine\'", "SELECT ''"]
+        );
+        assert_eq!(
+            split_sql_statements_for_dialect("SELECT 'unterminated; SELECT 2;", sqlite),
+            ["SELECT 'unterminated; SELECT 2;"]
         );
     }
 

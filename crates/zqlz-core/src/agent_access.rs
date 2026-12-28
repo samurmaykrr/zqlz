@@ -839,7 +839,7 @@ mod tests {
             ("mongodb", "db.c.find({});{\"drop\":\"c\"}"),
             ("turso", "SELECT 1 /* /* */ ; DELETE FROM t; -- */"),
             ("sqlite", "SELECT 1 /* /* */ ; DELETE FROM t; -- */"),
-            ("postgresql", "SELECT 1 /* /* */ ; DELETE FROM t; -- */"),
+            ("postgresql", "SELECT 1 /* /* */ */; DELETE FROM t;"),
         ] {
             assert_eq!(
                 sql_decision(AgentAccess::ReadOnly, Some(dialect), sql),

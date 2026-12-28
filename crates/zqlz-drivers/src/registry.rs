@@ -169,6 +169,16 @@ fn default_registry() -> &'static DriverRegistry {
     REGISTRY.get_or_init(DriverRegistry::with_defaults)
 }
 
+/// The schema every object belongs to in a database that has no schemas of its own but still
+/// names one, as SQLite does with `main`. An object written without it is the same object.
+pub fn implicit_schema_name(driver_name: &str) -> Option<&'static str> {
+    default_registry()
+        .drivers
+        .get(&lookup_key(driver_name))
+        .filter(|driver| !driver.capabilities().supports_schemas)
+        .and_then(|driver| driver.default_schema_name())
+}
+
 /// Get dialect info for a driver by name without needing a registry instance.
 /// This is a convenience function that creates a temporary driver instance.
 /// For repeated lookups, prefer using a cached `DriverRegistry` instance.

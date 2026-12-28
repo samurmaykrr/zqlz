@@ -848,6 +848,7 @@ impl Connection for PostgresConnection {
         let scope = match &request.row_identifier {
             RowIdentifier::FullRow(_) => {
                 self.single_row_dml_scope(&table_identifier, &where_clause)
+                    .await
             }
             _ => SingleRowDmlScope::Unsupported,
         };
@@ -887,7 +888,11 @@ impl Connection for PostgresConnection {
 
     /// `ctid` is the physical location of a row, which identifies it even in a
     /// table with no key and duplicate rows.
-    fn single_row_dml_scope(&self, qualified_table: &str, where_clause: &str) -> SingleRowDmlScope {
+    async fn single_row_dml_scope(
+        &self,
+        qualified_table: &str,
+        where_clause: &str,
+    ) -> SingleRowDmlScope {
         SingleRowDmlScope::by_row_identity("ctid", qualified_table, where_clause)
     }
 }

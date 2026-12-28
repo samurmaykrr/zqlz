@@ -116,11 +116,12 @@ impl DatabaseDriver for SqliteDriver {
                 "SQLite requires 'path' or 'database' parameter. Example: { \"path\": \"/path/to/database.db\" }".into()
             ))?;
 
-        let conn = SqliteConnection::open_with_options(build_open_options(config, path.clone())?)
+        let conn = SqliteConnection::connect(build_open_options(config, path.clone())?)
+            .await
             .map_err(|e| {
-            tracing::error!(error = %e, "failed to connect to SQLite database");
-            ZqlzError::Connection(format!("Failed to connect to SQLite database: {}", e))
-        })?;
+                tracing::error!(error = %e, "failed to connect to SQLite database");
+                ZqlzError::Connection(format!("Failed to connect to SQLite database: {}", e))
+            })?;
 
         tracing::info!(path = %path, "SQLite connection created");
         Ok(Arc::new(conn))

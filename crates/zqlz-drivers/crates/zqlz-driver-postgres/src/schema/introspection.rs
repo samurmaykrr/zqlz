@@ -29,6 +29,22 @@ use super::{
     schema_qualified_name,
 };
 
+fn as_table_inventory_row(mut row: ObjectsPanelRow) -> ObjectsPanelRow {
+    if matches!(
+        row.object_kind_id(),
+        "partitioned_table" | "foreign_table"
+    ) {
+        row.object_type = "table".to_string();
+        if let Some(object_ref) = row.object_ref {
+            row.object_ref = Some(
+                ObjectsPanelObjectRef::new("table", object_ref.name)
+                    .with_schema_option(object_ref.schema),
+            );
+        }
+    }
+    row
+}
+
 #[async_trait]
 impl SchemaIntrospection for PostgresConnection {
     fn object_kind_support(&self) -> Option<zqlz_core::ObjectKindSupport> {
@@ -1920,6 +1936,14 @@ impl SchemaIntrospection for PostgresConnection {
             })
             .collect();
 
+        let table_inventory_rows = rows
+            .iter()
+            .filter(|row| matches!(row.object_kind_id(), "partitioned_table" | "foreign_table"))
+            .cloned()
+            .map(as_table_inventory_row)
+            .collect::<Vec<_>>();
+        rows.extend(table_inventory_rows);
+
         let function_result = if let Some(schema_name) = schema {
             self.catalog_query(
                 "SELECT n.nspname, p.proname, pg_get_function_identity_arguments(p.oid), r.rolname,
@@ -2948,20 +2972,7 @@ impl SchemaIntrospection for PostgresConnection {
         match kind_id {
             "table" => {
                 let mut data = self.postgres_relation_objects_panel_data(schema).await?;
-                for row in &mut data.rows {
-                    if matches!(
-                        row.object_type.as_str(),
-                        "partitioned_table" | "foreign_table"
-                    ) {
-                        row.object_type = "table".to_string();
-                        if let Some(object_ref) = row.object_ref.as_ref() {
-                            row.object_ref = Some(
-                                ObjectsPanelObjectRef::new("table", object_ref.name.clone())
-                                    .with_schema_option(object_ref.schema.clone()),
-                            );
-                        }
-                    }
-                }
+                data.rows = data.rows.into_iter().map(as_table_inventory_row).collect();
                 Ok(data.for_kind_and_scope(kind_id, None))
             }
             "partitioned_table" | "foreign_table" | "view" | "materialized_view" => Ok(self

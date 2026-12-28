@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 use tokio::runtime::Runtime;
+use tokio::sync::watch;
 use uuid::Uuid;
 use zqlz_core::{
     ColumnMeta, CommentStyles, Connection, ConnectionConfig, ConnectionField,
@@ -23,20 +24,20 @@ use zqlz_core::{
     DatabaseDriver, DatabaseInfo, DatabaseObject, Dependency, DialectBundle, DialectInfo,
     DocumentAdminObjectInfo, DocumentAggregateRequest, DocumentCellUpdateRequest,
     DocumentCollectionInfo, DocumentDatabaseInfo, DocumentDatabaseObjects, DocumentDeleteOutcome,
-    DocumentDeleteRequest, DocumentFunctionInfo, DocumentGridFsBucketInfo, DocumentIndexInfo,
-    DocumentInferredField, DocumentQueryRequest, DocumentReplaceRequest, DocumentSaveRequest,
-    DocumentSchemaSampleRequest, DocumentStore, DriverCapabilities, DriverCategory,
-    DropTableOptions, DropTriggerOptions, DropViewOptions, ExplainConfig, ExplainParserKind,
-    ForeignKeyInfo, FunctionCategory, FunctionInfo, IndexInfo, KeywordCategory, KeywordInfo,
-    ObjectFormDdlRequest, ObjectFormField, ObjectFormFieldKind, ObjectFormMode, ObjectFormSection,
-    ObjectFormSpec, ObjectFormSpecRequest, ObjectFormValue, ObjectKindSupport, ObjectsPanelData,
-    ObjectsPanelManifest, PrimaryKeyInfo, ProcedureInfo, QueryResult, ResolvedConnectionScope,
-    Result, Row, SchemaInfo, SchemaIntrospection, SequenceInfo, SqlFunctionInfo, SqlObjectName,
-    StatementResult, TableDetails, TableInfo, Transaction, TriggerInfo, TypeInfo, Value, ViewInfo,
-    ZqlzError, dialect_bundle_from_legacy_info,
+    DocumentDeleteRequest, DocumentFunctionInfo, DocumentGetRequest, DocumentGridFsBucketInfo,
+    DocumentIndexInfo, DocumentInferredField, DocumentQueryRequest, DocumentReplaceRequest,
+    DocumentSaveRequest, DocumentSchemaSampleRequest, DocumentStore, DriverCapabilities,
+    DriverCategory, DropTableOptions, DropTriggerOptions, DropViewOptions, ExplainConfig,
+    ExplainParserKind, ForeignKeyInfo, FunctionCategory, FunctionInfo, IndexInfo, KeywordCategory,
+    KeywordInfo, ObjectFormDdlRequest, ObjectFormField, ObjectFormFieldKind, ObjectFormMode,
+    ObjectFormSection, ObjectFormSpec, ObjectFormSpecRequest, ObjectFormValue, ObjectKindSupport,
+    ObjectsPanelData, ObjectsPanelManifest, PrimaryKeyInfo, ProcedureInfo, QueryResult,
+    ResolvedConnectionScope, Result, Row, SchemaInfo, SchemaIntrospection, SequenceInfo,
+    SqlFunctionInfo, SqlObjectName, StatementResult, TableDetails, TableInfo, Transaction,
+    TriggerInfo, TypeInfo, Value, ViewInfo, ZqlzError, dialect_bundle_from_legacy_info,
 };
 
-use crate::objects_panel;
+use crate::{document_model, objects_panel};
 
 /// MongoDB database driver
 ///
@@ -71,7 +72,13 @@ fn mongodb_runtime() -> Result<&'static Runtime> {
         .build()
         .map_err(|error| ZqlzError::Driver(format!("Failed to start MongoDB runtime: {error}")))?;
 
-    Ok(RUNTIME.get_or_init(|| runtime))
+    // Another first caller may have won. Dropping a runtime inside async code panics.
+    if let Err(unused) = RUNTIME.set(runtime) {
+        unused.shutdown_background();
+    }
+    RUNTIME
+        .get()
+        .ok_or_else(|| ZqlzError::Driver("The MongoDB runtime did not start".to_string()))
 }
 
 async fn run_mongodb_future<F, T>(future: F) -> Result<T>
@@ -149,7 +156,7 @@ impl DatabaseDriver for MongoDbDriver {
             supports_schemas: false,             // Collections, not schemas
             supports_multiple_databases: true,   // Multiple databases per server
             supports_streaming: true,            // Change streams
-            supports_cancellation: true,         // maxTimeMS option
+            supports_cancellation: true,         // Console cancellation handle
             supports_explain: true,              // explain() method
             supports_foreign_keys: false,        // No foreign keys (use $lookup)
             supports_views: true,                // Views (read-only)
@@ -423,6 +430,7 @@ pub(crate) mod urlencoding {
     }
 }
 
+mod change_stream;
 mod connection_helpers;
 mod connection_trait;
 mod dialect;
@@ -431,5 +439,6 @@ mod schema_introspection;
 #[cfg(test)]
 mod tests;
 
+pub use change_stream::*;
 pub use connection_helpers::MongoDbConnection;
 pub use dialect::mongodb_dialect;

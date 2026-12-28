@@ -111,65 +111,14 @@ impl SchemaIntrospection for MongoDbConnection {
             objects.sharding.extend(database_objects.sharding);
         }
 
-        let databases = databases
-            .into_iter()
-            .map(|database| {
-                (
-                    database.name,
-                    database
-                        .size_bytes
-                        .and_then(|size| i64::try_from(size).ok()),
-                )
-            })
-            .collect();
-
-        Ok(objects_panel::document_databases_and_objects(
-            databases, objects,
-        ))
+        Ok(objects_panel::document_databases_and_objects(&objects))
     }
 
     async fn list_objects_panel_manifest(
         &self,
         _schema: Option<&str>,
     ) -> Result<ObjectsPanelManifest> {
-        let databases = self.list_document_databases().await?;
-        let mut objects = DocumentDatabaseObjects::default();
-
-        for database in &databases {
-            let database_objects = self.list_database_objects(&database.name).await?;
-            objects.collections.extend(database_objects.collections);
-            objects.indexes.extend(database_objects.indexes);
-            objects.functions.extend(database_objects.functions);
-            objects
-                .gridfs_buckets
-                .extend(database_objects.gridfs_buckets);
-            objects.users.extend(database_objects.users);
-            objects.roles.extend(database_objects.roles);
-            objects
-                .search_indexes
-                .extend(database_objects.search_indexes);
-            objects
-                .vector_indexes
-                .extend(database_objects.vector_indexes);
-            objects.server.extend(database_objects.server);
-            objects.sharding.extend(database_objects.sharding);
-        }
-
-        let databases = databases
-            .into_iter()
-            .map(|database| {
-                (
-                    database.name,
-                    database
-                        .size_bytes
-                        .and_then(|size| i64::try_from(size).ok()),
-                )
-            })
-            .collect();
-
-        let (_, manifest) =
-            objects_panel::document_databases_and_objects_with_manifest(databases, objects);
-        Ok(manifest)
+        Ok(objects_panel::document_objects_panel_manifest())
     }
     async fn get_table(&self, _schema: Option<&str>, name: &str) -> Result<TableDetails> {
         Err(ZqlzError::NotSupported(format!(
@@ -316,7 +265,7 @@ impl SchemaIntrospection for MongoDbConnection {
             ("document_view", ObjectFormMode::Create) => {
                 ObjectFormSpec::new("document_view", request.mode, "Create MongoDB View").sections(
                     vec![ObjectFormSection::new(vec![
-                        text_field("name", "View Name", name).required(),
+                        text_field("name", "View Name", "").required(),
                         text_field("view_on", "Source Collection", "").required(),
                         json_field("pipeline", "Pipeline JSON Array", "[]").required(),
                         json_field("collation", "Collation JSON", ""),
@@ -407,6 +356,7 @@ impl SchemaIntrospection for MongoDbConnection {
                 request
                     .object_ref
                     .as_ref()
+                    .filter(|object_ref| object_ref.kind_id != "database")
                     .map(|object_ref| object_ref.name.clone())
             })
             .ok_or_else(|| ZqlzError::Driver("Name is required".to_string()))?;

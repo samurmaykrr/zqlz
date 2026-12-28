@@ -257,6 +257,37 @@ fn objects_panel_manifest_from_data_deduplicates_kind_and_sets_defaults() {
 }
 
 #[test]
+fn objects_panel_manifest_from_data_lists_tables_first_when_a_view_sorts_before_them() {
+    let object = |name: &str, table_type: TableType| TableInfo {
+        schema: None,
+        name: name.to_string(),
+        table_type,
+        owner: None,
+        row_count: None,
+        size_bytes: None,
+        comment: None,
+        index_count: None,
+        trigger_count: None,
+        key_value_info: None,
+    };
+    let kind_ids = |objects: Vec<TableInfo>| -> Vec<String> {
+        ObjectsPanelManifest::from_data(&ObjectsPanelData::from_table_infos(objects))
+            .object_kinds
+            .into_iter()
+            .map(|kind| kind.id)
+            .collect()
+    };
+
+    assert_eq!(
+        kind_ids(vec![
+            object("active users", TableType::View),
+            object("users", TableType::Table),
+        ]),
+        ["table", "view"]
+    );
+    assert_eq!(kind_ids(vec![object("active users", TableType::View)]), ["view"]);
+}
+#[test]
 fn objects_panel_manifest_from_empty_data_provides_usable_defaults() {
     let manifest = ObjectsPanelManifest::from_data(&ObjectsPanelData {
         columns: Vec::new(),

@@ -290,7 +290,11 @@ impl Connection for DuckDbConnection {
 
     /// DuckDB exposes a `rowid` pseudocolumn on base tables, which identifies a
     /// row that no key covers.
-    fn single_row_dml_scope(&self, qualified_table: &str, where_clause: &str) -> SingleRowDmlScope {
+    async fn single_row_dml_scope(
+        &self,
+        qualified_table: &str,
+        where_clause: &str,
+    ) -> SingleRowDmlScope {
         SingleRowDmlScope::by_row_identity("rowid", qualified_table, where_clause)
     }
 
@@ -691,7 +695,7 @@ impl Connection for DuckDbConnection {
         };
         let table = self.render_table_reference(&request.table_name);
         let scope = match &request.row_identifier {
-            RowIdentifier::FullRow(_) => self.single_row_dml_scope(&table, &where_clause),
+            RowIdentifier::FullRow(_) => self.single_row_dml_scope(&table, &where_clause).await,
             _ => SingleRowDmlScope::Unsupported,
         };
         let (where_clause, suffix) = scope.apply(&where_clause);

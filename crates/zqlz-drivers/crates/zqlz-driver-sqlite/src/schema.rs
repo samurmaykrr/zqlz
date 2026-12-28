@@ -25,6 +25,7 @@ use zqlz_core::{
 };
 
 use crate::connection::{SqliteConnection, object_type_to_sqlite, run_sqlite_query};
+use crate::worker::Worker;
 
 /// SQLite keeps CHECK constraints only inside the stored `CREATE TABLE` text, so they are
 /// read back from it. Strings, quoted identifiers and comments are skipped so a `CHECK`
@@ -469,6 +470,7 @@ type TableSizes = HashMap<String, i64>;
 /// SQLite implementation of the raw-catalog port.
 pub struct SqliteCatalog {
     conn: Arc<Mutex<RusqliteConnection>>,
+    worker: Worker,
     capabilities: CatalogCapabilities,
     /// Table sizes and the change stamp they were measured at.
     size_cache: Mutex<Option<(Vec<i64>, TableSizes)>>,
@@ -479,7 +481,7 @@ pub struct SqliteCatalog {
 const SIZE_SCAN_BUDGET: Duration = Duration::from_secs(3);
 
 impl SqliteCatalog {
-    pub fn new(conn: Arc<Mutex<RusqliteConnection>>) -> Self {
+    pub(crate) fn new(conn: Arc<Mutex<RusqliteConnection>>, worker: Worker) -> Self {
         let capabilities = CatalogCapabilities {
             driver_id: "sqlite".to_string(),
             server_version: None,
@@ -507,17 +509,22 @@ impl SqliteCatalog {
         };
         Self {
             conn,
+            worker,
             capabilities,
             size_cache: Mutex::new(None),
         }
     }
 
-    fn query(&self, sql: &str, params: &[Value]) -> Result<QueryResult> {
-        run_sqlite_query(&self.conn.lock(), sql, params)
+    async fn query(&self, sql: &str, params: &[Value]) -> Result<QueryResult> {
+        let conn = self.conn.clone();
+        let (sql, params) = (sql.to_string(), params.to_vec());
+        self.worker
+            .run(move || run_sqlite_query(&conn.lock(), &sql, &params))
+            .await
     }
 
-    fn count_map(&self, sql: &str) -> HashMap<String, i64> {
-        match self.query(sql, &[]) {
+    async fn count_map(&self, sql: &str) -> HashMap<String, i64> {
+        match self.query(sql, &[]).await {
             Ok(result) => result
                 .rows
                 .iter()
@@ -527,12 +534,13 @@ impl SqliteCatalog {
         }
     }
 
-    fn row_estimates(&self) -> HashMap<String, i64> {
+    async fn row_estimates(&self) -> HashMap<String, i64> {
         let stat1_missing = self
             .query(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1' LIMIT 1",
                 &[],
             )
+            .await
             .map(|result| result.rows.is_empty())
             .unwrap_or(true);
         if stat1_missing {
@@ -543,9 +551,10 @@ impl SqliteCatalog {
              FROM sqlite_stat1
              GROUP BY tbl",
         )
+        .await
     }
 
-    fn index_counts(&self) -> HashMap<String, i64> {
+    async fn index_counts(&self) -> HashMap<String, i64> {
         self.count_map(
             "SELECT tbl_name, COUNT(*)
              FROM sqlite_master
@@ -553,15 +562,17 @@ impl SqliteCatalog {
                AND name NOT LIKE 'sqlite\\_autoindex\\_%' ESCAPE '\\'
              GROUP BY tbl_name",
         )
+        .await
     }
 
-    fn trigger_counts(&self) -> HashMap<String, i64> {
+    async fn trigger_counts(&self) -> HashMap<String, i64> {
         self.count_map(
             "SELECT tbl_name, COUNT(*)
              FROM sqlite_master
              WHERE type = 'trigger'
              GROUP BY tbl_name",
         )
+        .await
     }
 
     /// Bytes each table occupies on disk, its indexes included.
@@ -569,15 +580,15 @@ impl SqliteCatalog {
     /// `dbstat` reports every b-tree page in the file, so this is the real
     /// footprint rather than an estimate. Loading the panel asks for the sizes
     /// several times over, so the result is kept until the database changes.
-    fn table_sizes(&self) -> Result<HashMap<String, i64>> {
-        let stamp = self.change_stamp()?;
+    async fn table_sizes(&self) -> Result<HashMap<String, i64>> {
+        let stamp = self.change_stamp().await?;
         if let Some((cached_stamp, sizes)) = self.size_cache.lock().as_ref()
             && *cached_stamp == stamp
         {
             return Ok(sizes.clone());
         }
 
-        let sizes = self.scan_table_sizes()?;
+        let sizes = self.scan_table_sizes().await?;
         *self.size_cache.lock() = Some((stamp, sizes.clone()));
         Ok(sizes)
     }
@@ -585,13 +596,15 @@ impl SqliteCatalog {
     /// Differs whenever the contents may have: `total_changes` covers this
     /// connection's writes, `data_version` everyone else's, and `schema_version`
     /// DDL and VACUUM.
-    fn change_stamp(&self) -> Result<Vec<i64>> {
-        let result = self.query(
-            "SELECT total_changes(),
+    async fn change_stamp(&self) -> Result<Vec<i64>> {
+        let result = self
+            .query(
+                "SELECT total_changes(),
                     (SELECT data_version FROM pragma_data_version),
                     (SELECT schema_version FROM pragma_schema_version)",
-            &[],
-        )?;
+                &[],
+            )
+            .await?;
         Ok(result
             .rows
             .first()
@@ -603,10 +616,10 @@ impl SqliteCatalog {
             .unwrap_or_default())
     }
 
-    fn scan_table_sizes(&self) -> Result<HashMap<String, i64>> {
+    async fn scan_table_sizes(&self) -> Result<HashMap<String, i64>> {
         // Virtual tables keep their data in shadow tables, whose pages count
         // towards the virtual table that owns them.
-        let shadow_owners = self.shadow_table_owners();
+        let shadow_owners = self.shadow_table_owners().await;
         let table_by_tree: HashMap<String, String> = self
             .query(
                 &format!(
@@ -614,7 +627,8 @@ impl SqliteCatalog {
                      WHERE type IN ('table', 'index') AND tbl_name {NOT_INTERNAL_NAME}"
                 ),
                 &[],
-            )?
+            )
+            .await?
             .rows
             .iter()
             .filter_map(|row| {
@@ -624,28 +638,35 @@ impl SqliteCatalog {
             })
             .collect();
 
-        let query_error = |error: rusqlite::Error| ZqlzError::Query(error.to_string());
-        let conn = self.conn.lock();
-        let mut statement = conn
-            .prepare("SELECT name, pgsize FROM dbstat")
-            .map_err(query_error)?;
-        let mut pages = statement.query([]).map_err(query_error)?;
-        let started = Instant::now();
-        let mut sizes = HashMap::new();
-        while let Some(page) = pages.next().map_err(query_error)? {
-            // ponytail: past the budget sizes stay unknown; scan on a second
-            // connection if users need them on databases this large.
-            if started.elapsed() > SIZE_SCAN_BUDGET {
-                tracing::warn!("Table sizes skipped: the database is too large to scan quickly");
-                return Ok(HashMap::new());
-            }
-            let tree: String = page.get(0).map_err(query_error)?;
-            let bytes: i64 = page.get(1).map_err(query_error)?;
-            if let Some(table) = table_by_tree.get(&tree) {
-                *sizes.entry(table.clone()).or_insert(0) += bytes;
-            }
-        }
-        Ok(sizes)
+        let conn = self.conn.clone();
+        self.worker
+            .run(move || {
+                let query_error = |error: rusqlite::Error| ZqlzError::Query(error.to_string());
+                let conn = conn.lock();
+                let mut statement = conn
+                    .prepare("SELECT name, pgsize FROM dbstat")
+                    .map_err(query_error)?;
+                let mut pages = statement.query([]).map_err(query_error)?;
+                let started = Instant::now();
+                let mut sizes = HashMap::new();
+                while let Some(page) = pages.next().map_err(query_error)? {
+                    // ponytail: past the budget sizes stay unknown; scan on a second
+                    // connection if users need them on databases this large.
+                    if started.elapsed() > SIZE_SCAN_BUDGET {
+                        tracing::warn!(
+                            "Table sizes skipped: the database is too large to scan quickly"
+                        );
+                        return Ok(HashMap::new());
+                    }
+                    let tree: String = page.get(0).map_err(query_error)?;
+                    let bytes: i64 = page.get(1).map_err(query_error)?;
+                    if let Some(table) = table_by_tree.get(&tree) {
+                        *sizes.entry(table.clone()).or_insert(0) += bytes;
+                    }
+                }
+                Ok(sizes)
+            })
+            .await
     }
 
     /// Maps each virtual-table shadow table to the virtual table that owns it.
@@ -653,8 +674,11 @@ impl SqliteCatalog {
     /// `pragma_table_list` reports the type directly, so only the reported shadow
     /// tables and virtual tables are considered; the owner is then matched by the
     /// documented `<virtual>_<suffix>` naming.
-    fn shadow_table_owners(&self) -> HashMap<String, String> {
-        let owners = match self.query("SELECT name, type FROM pragma_table_list", &[]) {
+    async fn shadow_table_owners(&self) -> HashMap<String, String> {
+        let owners = match self
+            .query("SELECT name, type FROM pragma_table_list", &[])
+            .await
+        {
             Ok(result) => result
                 .rows
                 .iter()
@@ -696,14 +720,16 @@ impl SqliteCatalog {
             .collect()
     }
 
-    fn object_sql(&self, object_type: &str, name: &str) -> Result<Option<String>> {
-        let result = self.query(
-            "SELECT sql FROM sqlite_master WHERE type = ? AND name = ?",
-            &[
-                Value::String(object_type.to_string()),
-                Value::String(name.to_string()),
-            ],
-        )?;
+    async fn object_sql(&self, object_type: &str, name: &str) -> Result<Option<String>> {
+        let result = self
+            .query(
+                "SELECT sql FROM sqlite_master WHERE type = ? AND name = ?",
+                &[
+                    Value::String(object_type.to_string()),
+                    Value::String(name.to_string()),
+                ],
+            )
+            .await?;
         Ok(result
             .rows
             .first()
@@ -712,15 +738,20 @@ impl SqliteCatalog {
 
     /// Fills the referenced columns of keys that name only the parent table,
     /// which SQLite resolves to the parent's primary key.
-    fn resolve_implicit_references(&self, foreign_keys: &mut [RawForeignKeyRow]) -> Result<()> {
+    async fn resolve_implicit_references(
+        &self,
+        foreign_keys: &mut [RawForeignKeyRow],
+    ) -> Result<()> {
         for foreign_key in foreign_keys
             .iter_mut()
             .filter(|foreign_key| foreign_key.referenced_columns.is_empty())
         {
-            let result = self.query(
-                "SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk",
-                &[Value::String(foreign_key.referenced_table.clone())],
-            )?;
+            let result = self
+                .query(
+                    "SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk",
+                    &[Value::String(foreign_key.referenced_table.clone())],
+                )
+                .await?;
             foreign_key.referenced_columns = result
                 .rows
                 .iter()
@@ -743,11 +774,11 @@ impl CatalogSource for SqliteCatalog {
                 "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table', 'view') AND name {NOT_INTERNAL_NAME} ORDER BY name"
             ),
             &[],
-        )?;
+        ).await?;
 
-        let row_estimates = self.row_estimates();
-        let index_counts = self.index_counts();
-        let trigger_counts = self.trigger_counts();
+        let row_estimates = self.row_estimates().await;
+        let index_counts = self.index_counts().await;
+        let trigger_counts = self.trigger_counts().await;
 
         let mut relations = Vec::with_capacity(result.rows.len());
         for row in &result.rows {
@@ -780,20 +811,22 @@ impl CatalogSource for SqliteCatalog {
 
     async fn fetch_relation_sizes(&self, _schema: Option<&str>) -> Result<HashMap<String, i64>> {
         // A missing size must not cost the user the whole table list.
-        Ok(self.table_sizes().unwrap_or_else(|error| {
+        Ok(self.table_sizes().await.unwrap_or_else(|error| {
             tracing::warn!(%error, "Failed to measure SQLite table sizes");
             HashMap::new()
         }))
     }
 
     async fn fetch_columns(&self, relation: &RelationRef) -> Result<Vec<RawColumnRow>> {
-        let result = self.query(
-            &format!(
-                "PRAGMA table_xinfo('{}')",
-                sqlite_string_literal(&relation.name)
-            ),
-            &[],
-        )?;
+        let result = self
+            .query(
+                &format!(
+                    "PRAGMA table_xinfo('{}')",
+                    sqlite_string_literal(&relation.name)
+                ),
+                &[],
+            )
+            .await?;
         let rows: Vec<(RawColumnRow, i64)> =
             result.rows.iter().map(|row| column_row(row, 0)).collect();
 
@@ -801,11 +834,12 @@ impl CatalogSource for SqliteCatalog {
             .query(
                 "SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk'",
                 &[Value::String(relation.name.clone())],
-            )?
+            )
+            .await?
             .rows
             .is_empty();
         let create_sql = if rows.iter().any(|(_, hidden)| matches!(hidden, 2 | 3)) {
-            self.object_sql("table", &relation.name)?
+            self.object_sql("table", &relation.name).await?
         } else {
             None
         };
@@ -845,7 +879,7 @@ impl CatalogSource for SqliteCatalog {
                  ORDER BY m.name, p.cid"
             ),
             &[],
-        ) {
+        ).await {
             Ok(result) => result,
             // One unreadable relation fails the whole statement, so degrade to the
             // per-relation path rather than reporting a schema with no columns.
@@ -885,13 +919,15 @@ impl CatalogSource for SqliteCatalog {
     }
 
     async fn fetch_indexes(&self, relation: &RelationRef) -> Result<Vec<RawIndexRow>> {
-        let result = self.query(
-            &format!(
-                "PRAGMA index_list('{}')",
-                sqlite_string_literal(&relation.name)
-            ),
-            &[],
-        )?;
+        let result = self
+            .query(
+                &format!(
+                    "PRAGMA index_list('{}')",
+                    sqlite_string_literal(&relation.name)
+                ),
+                &[],
+            )
+            .await?;
 
         let mut indexes = Vec::new();
         for row in &result.rows {
@@ -903,10 +939,12 @@ impl CatalogSource for SqliteCatalog {
             let origin = row.get(3).and_then(|v| v.as_str()).unwrap_or("c");
             let is_partial = row.get(4).and_then(|v| v.as_i64()).unwrap_or(0) == 1;
 
-            let columns_result = self.query(
-                &format!("PRAGMA index_info('{}')", sqlite_string_literal(&name)),
-                &[],
-            )?;
+            let columns_result = self
+                .query(
+                    &format!("PRAGMA index_info('{}')", sqlite_string_literal(&name)),
+                    &[],
+                )
+                .await?;
             // Expression key parts have no column name.
             let named_columns: Vec<Option<String>> = columns_result
                 .rows
@@ -917,7 +955,8 @@ impl CatalogSource for SqliteCatalog {
             let (columns, where_clause) = if is_partial || named_columns.iter().any(Option::is_none)
             {
                 let definition = self
-                    .object_sql("index", &name)?
+                    .object_sql("index", &name)
+                    .await?
                     .and_then(|sql| parse_index_definition(&sql));
                 let (parts, predicate) = definition.unwrap_or_default();
                 // An expression part is reported by its text, which matches no
@@ -952,13 +991,15 @@ impl CatalogSource for SqliteCatalog {
     }
 
     async fn fetch_constraints(&self, relation: &RelationRef) -> Result<Vec<RawConstraintRow>> {
-        let result = self.query(
-            &format!(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '{}'",
-                sqlite_string_literal(&relation.name)
-            ),
-            &[],
-        )?;
+        let result = self
+            .query(
+                &format!(
+                    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '{}'",
+                    sqlite_string_literal(&relation.name)
+                ),
+                &[],
+            )
+            .await?;
         let Some(create_sql) = result
             .rows
             .first()
@@ -980,16 +1021,18 @@ impl CatalogSource for SqliteCatalog {
     }
 
     async fn fetch_foreign_keys(&self, relation: &RelationRef) -> Result<Vec<RawForeignKeyRow>> {
-        let result = self.query(
-            &format!(
-                "PRAGMA foreign_key_list('{}')",
-                sqlite_string_literal(&relation.name)
-            ),
-            &[],
-        )?;
+        let result = self
+            .query(
+                &format!(
+                    "PRAGMA foreign_key_list('{}')",
+                    sqlite_string_literal(&relation.name)
+                ),
+                &[],
+            )
+            .await?;
 
         let mut foreign_keys = group_foreign_keys(&relation.name, &result.rows, 0, 2);
-        self.resolve_implicit_references(&mut foreign_keys)?;
+        self.resolve_implicit_references(&mut foreign_keys).await?;
         Ok(foreign_keys)
     }
 
@@ -997,8 +1040,9 @@ impl CatalogSource for SqliteCatalog {
         &self,
         _schema: Option<&str>,
     ) -> Result<Option<HashMap<String, Vec<RawForeignKeyRow>>>> {
-        let result = match self.query(
-            &format!(
+        let result = match self
+            .query(
+                &format!(
                 "SELECT m.name, f.id, f.\"table\", f.\"from\", f.\"to\", f.on_update, f.on_delete
                  FROM sqlite_master m
                  JOIN pragma_foreign_key_list(m.name) f
@@ -1007,8 +1051,10 @@ impl CatalogSource for SqliteCatalog {
                    AND (m.sql IS NULL OR upper(ltrim(m.sql)) NOT LIKE 'CREATE VIRTUAL TABLE%')
                  ORDER BY m.name, f.id, f.seq"
             ),
-            &[],
-        ) {
+                &[],
+            )
+            .await
+        {
             Ok(result) => result,
             Err(error) => {
                 tracing::warn!(%error, "Bulk foreign key fetch failed; falling back to per-table PRAGMA");
@@ -1027,7 +1073,7 @@ impl CatalogSource for SqliteCatalog {
         let mut foreign_keys_by_relation = HashMap::with_capacity(rows_by_relation.len());
         for (table, rows) in rows_by_relation {
             let mut foreign_keys = group_foreign_keys(table, rows, 1, 2);
-            self.resolve_implicit_references(&mut foreign_keys)?;
+            self.resolve_implicit_references(&mut foreign_keys).await?;
             foreign_keys_by_relation.insert(table.to_string(), foreign_keys);
         }
 
@@ -1049,7 +1095,7 @@ impl CatalogSource for SqliteCatalog {
                     .to_string()
             }
         };
-        let result = self.query(&sql, &[])?;
+        let result = self.query(&sql, &[]).await?;
 
         Ok(result
             .rows
@@ -1080,13 +1126,15 @@ impl CatalogSource for SqliteCatalog {
             Ok(sqlite_type) => sqlite_type,
             Err(_) => return Ok(None),
         };
-        let result = self.query(
-            "SELECT sql FROM sqlite_master WHERE name = ? AND type = ?",
-            &[
-                Value::String(object.name.clone()),
-                Value::String(sqlite_type.to_string()),
-            ],
-        )?;
+        let result = self
+            .query(
+                "SELECT sql FROM sqlite_master WHERE name = ? AND type = ?",
+                &[
+                    Value::String(object.name.clone()),
+                    Value::String(sqlite_type.to_string()),
+                ],
+            )
+            .await?;
         Ok(result
             .rows
             .first()
@@ -1468,31 +1516,32 @@ mod tests {
     fn catalog_with(sql: &str) -> SqliteCatalog {
         let conn = RusqliteConnection::open_in_memory().expect("open sqlite memory db");
         conn.execute_batch(sql).expect("seed");
-        SqliteCatalog::new(Arc::new(Mutex::new(conn)))
+        SqliteCatalog::new(Arc::new(Mutex::new(conn)), Worker::start().expect("worker"))
     }
 
-    #[test]
-    fn virtual_table_sizes_include_their_shadow_tables() {
+    #[tokio::test]
+    async fn virtual_table_sizes_include_their_shadow_tables() {
         let sizes = catalog_with(
             "CREATE TABLE plain (id INTEGER PRIMARY KEY, v TEXT);
              CREATE VIRTUAL TABLE docs USING fts5(body);
              INSERT INTO docs (body) VALUES ('hello');",
         )
         .table_sizes()
+        .await
         .expect("sizes");
 
         assert!(sizes["docs"] > sizes["plain"], "{sizes:?}");
         assert!(!sizes.contains_key("docs_content"), "{sizes:?}");
     }
 
-    #[test]
-    fn table_sizes_count_indexes_and_follow_writes() {
+    #[tokio::test]
+    async fn table_sizes_count_indexes_and_follow_writes() {
         let catalog = catalog_with(
             "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);
              CREATE TABLE indexed (id INTEGER PRIMARY KEY, v TEXT);
              CREATE INDEX indexed_v ON indexed (v);",
         );
-        let before = catalog.table_sizes().expect("sizes");
+        let before = catalog.table_sizes().await.expect("sizes");
         assert_eq!(before["indexed"], 2 * before["t"]);
 
         catalog
@@ -1500,25 +1549,31 @@ mod tests {
             .lock()
             .execute_batch("INSERT INTO t (v) VALUES (hex(zeroblob(50000)))")
             .expect("insert");
-        let after = catalog.table_sizes().expect("sizes");
+        let after = catalog.table_sizes().await.expect("sizes");
         assert!(after["t"] > before["t"] + 100_000 - 4096, "{after:?}");
     }
 
-    #[test]
-    fn table_sizes_are_remembered_until_the_database_changes() {
+    #[tokio::test]
+    async fn table_sizes_are_remembered_until_the_database_changes() {
         let catalog = catalog_with("CREATE TABLE t (id INTEGER PRIMARY KEY)");
-        catalog.table_sizes().expect("sizes");
+        catalog.table_sizes().await.expect("sizes");
         let remembered = HashMap::from([("t".to_string(), 1)]);
         if let Some((_, sizes)) = catalog.size_cache.lock().as_mut() {
             sizes.clone_from(&remembered);
         }
-        assert_eq!(catalog.table_sizes().expect("sizes"), remembered);
+        assert_eq!(catalog.table_sizes().await.expect("sizes"), remembered);
 
         catalog
             .conn
             .lock()
             .execute_batch("CREATE TABLE u (id INTEGER PRIMARY KEY)")
             .expect("create");
-        assert!(catalog.table_sizes().expect("sizes").contains_key("u"));
+        assert!(
+            catalog
+                .table_sizes()
+                .await
+                .expect("sizes")
+                .contains_key("u")
+        );
     }
 }

@@ -10,6 +10,9 @@ description = "SQLite driver for ZQLZ Database IDE"
 [lib]
 path = "src/zqlz_driver_sqlite.rs"
 
+[features]
+test-support = []
+
 [dependencies]
 zqlz-core.workspace = true
 zqlz-schema-engine.workspace = true

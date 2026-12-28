@@ -528,6 +528,49 @@ async fn an_inheriting_table_is_not_listed_as_a_partition() {
 }
 
 #[tokio::test]
+async fn initial_objects_panel_tables_match_the_per_kind_inventory() {
+    let Some(connection) = connect().await else {
+        return;
+    };
+    const SCHEMA: &str = "table_inventory_live";
+    recreate_schema(&connection, SCHEMA).await;
+    for statement in [
+        "CREATE TABLE table_inventory_live.plain (id int)",
+        "CREATE TABLE table_inventory_live.partitioned (id int) PARTITION BY LIST (id)",
+        "CREATE FOREIGN DATA WRAPPER table_inventory_live_fdw",
+        "CREATE SERVER table_inventory_live_srv FOREIGN DATA WRAPPER table_inventory_live_fdw",
+        "CREATE FOREIGN TABLE table_inventory_live.remote (id int) SERVER table_inventory_live_srv",
+        "CREATE VIEW table_inventory_live.not_a_table AS SELECT 1 AS id",
+    ] {
+        exec(&connection, statement).await;
+    }
+
+    let schema = introspection(&connection);
+    let full = schema.list_tables_extended(Some(SCHEMA)).await.expect("full inventory");
+    let tables = schema
+        .list_objects_panel_data_for_kind(Some(SCHEMA), "table")
+        .await
+        .expect("table inventory");
+    let identities = |data: zqlz_core::ObjectsPanelData| {
+        data.rows
+            .into_iter()
+            .map(|row| row.object_ref.expect("table reference").identity_key)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let expected = ["plain", "partitioned", "remote"].into_iter().map(|name| {
+        ObjectsPanelObjectRef::new("table", name)
+            .with_schema_option(Some(SCHEMA.into()))
+            .identity_key
+    }).collect();
+    assert_eq!(identities(full.for_kind_and_scope("table", None)), expected);
+    assert_eq!(identities(tables), expected);
+    assert_eq!(full.for_kind_and_scope("partitioned_table", None).rows.len(), 1);
+    assert_eq!(full.for_kind_and_scope("foreign_table", None).rows.len(), 1);
+
+    exec(&connection, "DROP FOREIGN DATA WRAPPER table_inventory_live_fdw CASCADE").await;
+}
+
+#[tokio::test]
 async fn saving_a_materialized_view_keeps_its_indexes() {
     let Some(connection) = connect().await else {
         return;

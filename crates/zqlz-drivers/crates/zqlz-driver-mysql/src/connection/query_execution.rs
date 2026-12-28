@@ -678,6 +678,7 @@ impl Connection for MySqlConnection {
         let scope = match &request.row_identifier {
             RowIdentifier::FullRow(_) => {
                 self.single_row_dml_scope(&table_identifier, &where_clause)
+                    .await
             }
             _ => SingleRowDmlScope::Unsupported,
         };
@@ -704,7 +705,7 @@ impl Connection for MySqlConnection {
 
     /// InnoDB's internal row id is not selectable, but MySQL accepts a row
     /// limit directly on UPDATE and DELETE.
-    fn single_row_dml_scope(
+    async fn single_row_dml_scope(
         &self,
         _qualified_table: &str,
         _where_clause: &str,

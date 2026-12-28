@@ -582,11 +582,22 @@ impl Connection for TursoConnection {
         table_name: &SqlObjectName,
         _column_name: &str,
     ) -> Result<Option<i64>> {
-        let sql = format!(
-            "SELECT seq FROM sqlite_sequence WHERE name = '{}'",
-            table_name.name.replace('\'', "''")
-        );
-        let result = self.query(&sql, &[]).await?;
+        let sequence_table = self
+            .query(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'",
+                &[],
+            )
+            .await?;
+        if sequence_table.rows.is_empty() {
+            return Ok(None);
+        }
+
+        let result = self
+            .query(
+                "SELECT seq FROM sqlite_sequence WHERE name = ?",
+                &[Value::String(table_name.name.clone())],
+            )
+            .await?;
         Ok(result
             .rows
             .first()
@@ -653,7 +664,9 @@ impl Connection for TursoConnection {
         let table_name = self.quote_identifier(&request.table_name);
         let column_name = self.quote_identifier(&request.column_name);
         let scope = match &request.row_identifier {
-            RowIdentifier::FullRow(_) => self.single_row_dml_scope(&table_name, &where_clause),
+            RowIdentifier::FullRow(_) => {
+                self.single_row_dml_scope(&table_name, &where_clause).await
+            }
             _ => SingleRowDmlScope::Unsupported,
         };
         let (where_clause, statement_suffix) = scope.apply(&where_clause);
@@ -679,7 +692,11 @@ impl Connection for TursoConnection {
     }
 
     /// Turso speaks SQLite, where every keyless table still has a `rowid`.
-    fn single_row_dml_scope(&self, qualified_table: &str, where_clause: &str) -> SingleRowDmlScope {
+    async fn single_row_dml_scope(
+        &self,
+        qualified_table: &str,
+        where_clause: &str,
+    ) -> SingleRowDmlScope {
         SingleRowDmlScope::by_row_identity("rowid", qualified_table, where_clause)
     }
 

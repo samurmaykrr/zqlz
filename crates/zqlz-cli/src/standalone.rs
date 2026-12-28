@@ -308,7 +308,8 @@ pub async fn test_connection(saved: &SavedConnection) -> Result<()> {
 /// `single_transaction` is true, all statements are wrapped in an explicit
 /// `BEGIN` / `COMMIT` block; if any statement fails the transaction is rolled
 /// back instead.  The `BEGIN` failure is treated as a soft warning so that
-/// drivers without explicit transaction support (e.g. Redis) still work.
+/// drivers without explicit transaction support (e.g. Redis) still work.  A
+/// failed `COMMIT` is reported as a failed statement of its own.
 pub async fn execute_query(
     saved: &SavedConnection,
     database: Option<&str>,
@@ -372,11 +373,15 @@ pub async fn execute_query(
     let mut statement_results = Vec::new();
     let mut had_error = false;
 
-    if single_transaction && let Err(e) = connection.execute("BEGIN", &[]).await {
-        tracing::warn!(
-            "BEGIN failed ({}); continuing without transaction wrapping",
-            e
-        );
+    let mut began = false;
+    if single_transaction {
+        match connection.execute("BEGIN", &[]).await {
+            Ok(_) => began = true,
+            Err(e) => tracing::warn!(
+                "BEGIN failed ({}); continuing without transaction wrapping",
+                e
+            ),
+        }
     }
 
     for (index, stmt_sql) in statements.iter().copied().enumerate() {
@@ -406,17 +411,26 @@ pub async fn execute_query(
         statement_results.push(statement);
     }
 
+    let mut commit_error = None;
     if single_transaction {
         let end_sql = if had_error { "ROLLBACK" } else { "COMMIT" };
         if let Err(e) = connection.execute(end_sql, &[]).await {
-            tracing::warn!("{} failed: {}", end_sql, e);
+            // Without a BEGIN there was nothing to commit, so this loses no writes.
+            if began && !had_error {
+                commit_error = Some(e.to_string());
+            } else {
+                tracing::warn!("{} failed: {}", end_sql, e);
+            }
         }
     }
 
     if let Err(error) = leave_read_only(connection.as_ref(), leave).await {
         tracing::warn!("could not leave the read-only session: {}", error);
     }
-    if let Some(notice) = crate::ipc::roll_back_left_open(connection.as_ref()).await
+    let left_open = crate::ipc::roll_back_left_open(connection.as_ref()).await;
+    if let Some(error) = commit_error {
+        statement_results.push(failed_statement("COMMIT", error));
+    } else if let Some(notice) = left_open
         && let Some(last) = statement_results.last_mut()
     {
         last.warnings.push(notice);
@@ -1056,7 +1070,7 @@ fn visible_access(saved: &SavedConnection) -> Result<AgentAccess> {
     Ok(access)
 }
 
-async fn open_for_agent(
+pub(crate) async fn open_for_agent(
     saved: &SavedConnection,
     database: Option<&str>,
 ) -> Result<Arc<dyn Connection>> {

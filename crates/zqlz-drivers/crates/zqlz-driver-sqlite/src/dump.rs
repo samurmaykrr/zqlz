@@ -2,6 +2,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection as RusqliteConnection;
+use rusqlite::DatabaseName;
 use rusqlite::types::ValueRef;
 use zqlz_core::{Result, ZqlzError};
 
@@ -148,17 +149,62 @@ fn write_database(conn: &RusqliteConnection, writer: &mut impl Write) -> Result<
     Ok(())
 }
 
+fn uses_implicit_rowid(
+    conn: &RusqliteConnection,
+    table: &str,
+    has_primary_key: bool,
+) -> rusqlite::Result<bool> {
+    let mut is_rowid_table = false;
+    conn.pragma(Some(DatabaseName::Main), "table_list", table, |row| {
+        is_rowid_table = row.get::<_, String>("type")? == "table" && !row.get::<_, bool>("wr")?;
+        Ok(())
+    })?;
+    if !is_rowid_table || !has_primary_key {
+        return Ok(is_rowid_table);
+    }
+
+    // SQLite creates a primary-key index only when the key does not alias the rowid.
+    let mut has_primary_key_index = false;
+    conn.pragma(Some(DatabaseName::Main), "index_list", table, |row| {
+        has_primary_key_index |= row.get::<_, String>("origin")? == "pk";
+        Ok(())
+    })?;
+    Ok(has_primary_key_index)
+}
+
 fn write_rows(conn: &RusqliteConnection, table: &str, writer: &mut impl Write) -> Result<()> {
-    // Generated columns, hidden 2 and 3, cannot be inserted.
     let columns = conn
-        .prepare("SELECT name FROM pragma_table_xinfo(?, 'main') WHERE hidden = 0 ORDER BY cid")
+        .prepare("SELECT name, hidden, pk FROM pragma_table_xinfo(?, 'main') ORDER BY cid")
         .and_then(|mut query| {
             query
-                .query_map([table], |row| row.get::<_, String>(0))?
+                .query_map([table], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, bool>(2)?,
+                    ))
+                })?
                 .collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(failed)?;
-    let names: Vec<String> = columns.iter().map(|column| identifier(column)).collect();
+    let mut names = Vec::new();
+    if table != "sqlite_sequence"
+        && let Some(alias) = ["rowid", "_rowid_", "oid"].into_iter().find(|alias| {
+            !columns
+                .iter()
+                .any(|(name, _, _)| name.eq_ignore_ascii_case(alias))
+        })
+        && uses_implicit_rowid(conn, table, columns.iter().any(|(_, _, pk)| *pk)).map_err(failed)?
+    {
+        names.push(identifier(alias));
+    }
+    // Generated columns shadow rowid aliases but cannot be inserted.
+    names.extend(
+        columns
+            .iter()
+            .filter(|(_, hidden, _)| !hidden)
+            .map(|(name, _, _)| identifier(name)),
+    );
     let values: Vec<String> = names
         .iter()
         .map(|name| {
@@ -231,6 +277,121 @@ break', x'', -0.0);
         INSERT INTO docs VALUES ('hello world');
         ANALYZE;
     "#;
+
+    #[test]
+    fn a_dump_preserves_implicit_rowids() {
+        let directory = tempfile::tempdir().expect("temp directory");
+        let source = SqliteConnection::open(":memory:").expect("open");
+        source
+            .conn
+            .lock()
+            .execute_batch(
+                "
+                CREATE TABLE ordinary (value TEXT);
+                INSERT INTO ordinary(rowid, value) VALUES (1, 'first'), (5, 'second'), (10, 'third');
+                CREATE TABLE empty (value TEXT);
+                CREATE TABLE pragma_table_list (RoWiD TEXT);
+                INSERT INTO pragma_table_list(_rowid_, RoWiD) VALUES (11, 'named');
+                CREATE TABLE shadowed (RoWiD TEXT, _RoWiD_ TEXT GENERATED ALWAYS AS (RoWiD));
+                INSERT INTO shadowed(oid, RoWiD) VALUES (12, 'named');
+                CREATE TABLE all_shadowed (rowid TEXT, _rowid_ TEXT, oid TEXT);
+                INSERT INTO all_shadowed VALUES ('a', 'b', 'c');
+                CREATE TABLE keyed (id INTEGER PRIMARY KEY, value TEXT);
+                INSERT INTO keyed VALUES (23, 'alias');
+                CREATE TABLE without_rowid (id INTEGER PRIMARY KEY, value TEXT) WITHOUT ROWID;
+                INSERT INTO without_rowid VALUES (24, 'no rowid');
+                CREATE TABLE pragma_index_list (id INT PRIMARY KEY);
+                INSERT INTO pragma_index_list(rowid, id) VALUES (30, 2);
+                CREATE TABLE composite_key (id INTEGER, part INTEGER, PRIMARY KEY (id, part));
+                INSERT INTO composite_key(rowid, id, part) VALUES (40, 2, 3);
+                CREATE TABLE text_key (id TEXT PRIMARY KEY);
+                INSERT INTO text_key(rowid, id) VALUES (50, 'text');
+                CREATE TABLE descending_key (id INTEGER PRIMARY KEY DESC);
+                INSERT INTO descending_key(rowid, id) VALUES (60, 2);
+                ",
+            )
+            .expect("seed");
+        let path = directory.path().join("dump.sql");
+        source.dump_sql(&path).expect("dump");
+        let dump = std::fs::read_to_string(&path).expect("read");
+
+        let copy = SqliteConnection::open(":memory:").expect("open");
+        let copy = copy.conn.lock();
+        copy.execute_batch(&dump).expect("restore");
+        let source = source.conn.lock();
+        for (sql, expected) in [
+            (
+                "SELECT group_concat(rowid || ':' || value) FROM
+                 (SELECT rowid, value FROM ordinary ORDER BY rowid)",
+                "1:first,5:second,10:third",
+            ),
+            ("SELECT CAST(count(*) AS TEXT) FROM empty", "0"),
+            (
+                "SELECT _rowid_ || ':' || rowid FROM pragma_table_list",
+                "11:named",
+            ),
+            (
+                "SELECT oid || ':' || rowid || ':' || _rowid_ FROM shadowed",
+                "12:named:named",
+            ),
+            ("SELECT rowid || _rowid_ || oid FROM all_shadowed", "abc"),
+            ("SELECT rowid || ':' || value FROM keyed", "23:alias"),
+            (
+                "SELECT id || ':' || value FROM without_rowid",
+                "24:no rowid",
+            ),
+            ("SELECT rowid || ':' || id FROM pragma_index_list", "30:2"),
+            (
+                "SELECT rowid || ':' || id || ':' || part FROM composite_key",
+                "40:2:3",
+            ),
+            ("SELECT rowid || ':' || id FROM text_key", "50:text"),
+            ("SELECT rowid || ':' || id FROM descending_key", "60:2"),
+        ] {
+            let value = |conn: &RusqliteConnection| {
+                conn.query_row(sql, [], |row| row.get::<_, String>(0))
+                    .expect(sql)
+            };
+            assert_eq!(value(&source), expected, "source: {sql}");
+            assert_eq!(value(&copy), expected, "restored: {sql}");
+        }
+        assert!(dump.contains(r#"INSERT INTO "keyed"("id","value") VALUES(23,'alias');"#));
+        assert!(
+            dump.contains(r#"INSERT INTO "without_rowid"("id","value") VALUES(24,'no rowid');"#)
+        );
+        assert!(dump.contains(
+            r#"INSERT INTO "all_shadowed"("rowid","_rowid_","oid") VALUES('a','b','c');"#
+        ));
+    }
+
+    #[test]
+    fn a_dump_keeps_the_destination_when_rowid_metadata_cannot_be_read() {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+        let directory = tempfile::tempdir().expect("temp directory");
+        let source = SqliteConnection::open(":memory:").expect("open");
+        {
+            let conn = source.conn.lock();
+            conn.execute_batch("CREATE TABLE items (value);")
+                .expect("seed");
+            conn.authorizer(Some(|context: AuthContext<'_>| match context.action {
+                AuthAction::Pragma {
+                    pragma_name: "table_list",
+                    ..
+                } => Authorization::Deny,
+                _ => Authorization::Allow,
+            }));
+        }
+        let path = directory.path().join("dump.sql");
+        std::fs::write(&path, "old").expect("write");
+        let error = source.dump_sql(&path).expect_err("metadata is unavailable");
+        assert!(error.to_string().contains("not authorized"), "{error}");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "old");
+        assert_eq!(
+            std::fs::read_dir(directory.path()).expect("list").count(),
+            1
+        );
+    }
 
     #[test]
     fn a_dump_rebuilds_the_same_database() {

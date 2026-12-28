@@ -62,6 +62,10 @@ impl Connection for MongoDbConnection {
         }
     }
 
+    async fn explain_command(&self, command: &str, analyze: bool) -> Option<Result<QueryResult>> {
+        Some(self.explain_console_command(command, analyze).await)
+    }
+
     fn rename_table_sql(
         &self,
         _table_name: &SqlObjectName,
@@ -176,7 +180,7 @@ impl Connection for MongoDbConnection {
         self.ensure_not_closed()?;
 
         let start = Instant::now();
-        let command = self.parse_query(sql)?;
+        let command = Self::parse_query(sql)?;
         let result = self.run_command(command).await?;
         let execution_time_ms = start.elapsed().as_millis() as u64;
 
@@ -220,95 +224,58 @@ impl Connection for MongoDbConnection {
     async fn query(&self, sql: &str, _params: &[Value]) -> Result<QueryResult> {
         self.ensure_not_closed()?;
 
+        const ROW_LIMIT: usize = 10_000;
+        const COLUMN_LIMIT: usize = 256;
         let start = Instant::now();
-        let command = self.parse_query(sql)?;
-        let result = self.run_command(command).await?;
-        let execution_time_ms = start.elapsed().as_millis() as u64;
-
-        // Check for errors
-        if let Some(ok) = result.get("ok")
-            && ok.as_f64().unwrap_or(0.0) != 1.0
-        {
-            let err_msg = result
-                .get("errmsg")
-                .and_then(|e| e.as_str())
-                .unwrap_or("Unknown error");
-            return Err(ZqlzError::Driver(format!("MongoDB error: {}", err_msg)));
-        }
-
-        // Convert result document to rows
-        let mut rows = Vec::new();
-        let mut columns = Vec::new();
-
-        // Handle different result types
-        if let Some(cursor) = result.get("cursor")
-            && let Some(first_batch) = cursor.as_document().and_then(|d| d.get("firstBatch"))
-            && let Some(arr) = first_batch.as_array()
-        {
-            // Cursor-based result (find, aggregate)
-            for (i, doc) in arr.iter().enumerate() {
-                if let Some(d) = doc.as_document() {
-                    if i == 0 {
-                        columns = d
-                            .keys()
-                            .enumerate()
-                            .map(|(ordinal, k)| ColumnMeta {
-                                name: k.clone(),
-                                data_type: "bson".to_string(),
-                                nullable: true,
-                                ordinal,
-                                max_length: None,
-                                precision: None,
-                                scale: None,
-                                auto_increment: false,
-                                default_value: None,
-                                comment: None,
-                                enum_values: None,
-                            })
-                            .collect();
-                    }
-                    let column_names: Vec<String> = d.keys().cloned().collect();
-                    let values: Vec<Value> =
-                        d.iter().map(|(_, v)| Self::bson_to_value(v)).collect();
-                    rows.push(Row::new(column_names, values));
-                }
-            }
+        let command = Self::parse_query(sql)?;
+        let cursor_command = Self::is_cursor_command(&command);
+        let streaming = cursor_command && Self::is_streaming_cursor_command(&command);
+        let (documents, truncated) = if cursor_command {
+            self.run_cursor_command(command, ROW_LIMIT).await?
         } else {
-            // Single document result
-            columns = result
-                .keys()
-                .enumerate()
-                .map(|(ordinal, k)| ColumnMeta {
-                    name: k.clone(),
-                    data_type: "bson".to_string(),
-                    nullable: true,
-                    ordinal,
-                    max_length: None,
-                    precision: None,
-                    scale: None,
-                    auto_increment: false,
-                    default_value: None,
-                    comment: None,
-                    enum_values: None,
-                })
-                .collect();
-            let column_names: Vec<String> = result.keys().cloned().collect();
-            let values: Vec<Value> = result.iter().map(|(_, v)| Self::bson_to_value(v)).collect();
-            rows.push(Row::new(column_names, values));
+            let reply = self.run_command(command).await?;
+            let documents = match reply
+                .get_document("cursor")
+                .and_then(|cursor| cursor.get_array("firstBatch"))
+            {
+                Ok(batch) => batch
+                    .iter()
+                    .filter_map(Bson::as_document)
+                    .cloned()
+                    .collect(),
+                Err(_) => vec![reply],
+            };
+            (documents, false)
+        };
+
+        let mut fields = BTreeSet::new();
+        for key in documents.iter().flat_map(Document::keys) {
+            if fields.insert(key) && fields.len() > COLUMN_LIMIT {
+                return Err(ZqlzError::Driver(format!(
+                    "MongoDB console results exceed {COLUMN_LIMIT} columns. Use a projection or filter to narrow the results."
+                )));
+            }
         }
 
-        let row_count = rows.len() as u64;
+        let mut result =
+            Self::documents_to_query_result(documents, start.elapsed().as_millis() as u64);
+        if truncated {
+            result.total_rows = None;
+            result.warnings.push(format!(
+                "MongoDB console stopped at {ROW_LIMIT} rows. Use a filter or a smaller limit to narrow the results."
+            ));
+        }
+        if streaming {
+            result.total_rows = None;
+            result
+                .warnings
+                .push("MongoDB console shows only the first batch of a streaming cursor.".into());
+        }
+        Ok(result)
+    }
 
-        Ok(QueryResult {
-            id: Uuid::new_v4(),
-            columns,
-            rows,
-            total_rows: Some(row_count),
-            is_estimated_total: false,
-            affected_rows: 0,
-            execution_time_ms,
-            warnings: Vec::new(),
-        })
+    fn cancel_handle(&self) -> Option<Arc<dyn zqlz_core::QueryCancelHandle>> {
+        Some(self.cancel.clone())
     }
 
     async fn begin_transaction(&self) -> Result<Box<dyn Transaction>> {

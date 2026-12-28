@@ -656,7 +656,11 @@ impl Connection for ClickHouseConnection {
 
     /// A key does not have to be unique in ClickHouse, so rows that are equal in every column
     /// can only be told apart by where they are stored.
-    fn single_row_dml_scope(&self, qualified_table: &str, where_clause: &str) -> SingleRowDmlScope {
+    async fn single_row_dml_scope(
+        &self,
+        qualified_table: &str,
+        where_clause: &str,
+    ) -> SingleRowDmlScope {
         SingleRowDmlScope::WhereClause(format!(
             "{} SETTINGS {SUBQUERIES_FIRST}",
             self.one_row(qualified_table, where_clause)

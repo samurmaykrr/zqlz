@@ -48,7 +48,9 @@ pub fn parse_explain_plan(
         ExplainParserKind::Raw if dialect_id == Some("mongodb") => {
             #[cfg(feature = "mongodb")]
             {
-                raw_output.and_then(crate::mongodb::parse_mongodb_explain_result)
+                query_plan
+                    .or(raw_output)
+                    .and_then(crate::mongodb::parse_mongodb_explain_result)
             }
             #[cfg(not(feature = "mongodb"))]
             {

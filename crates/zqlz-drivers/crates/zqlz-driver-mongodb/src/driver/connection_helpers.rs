@@ -4,6 +4,21 @@ pub struct MongoDbConnection {
     pub(super) client: Client,
     pub(super) database: String,
     pub(super) closed: AtomicBool,
+    pub(super) cancel: Arc<CommandCancellation>,
+}
+
+#[derive(Default)]
+pub(super) struct CommandCancellation(watch::Sender<u64>);
+
+impl zqlz_core::QueryCancelHandle for CommandCancellation {
+    fn cancel(&self) {
+        self.0
+            .send_modify(|presses| *presses = presses.wrapping_add(1));
+    }
+
+    fn presses(&self) -> u64 {
+        *self.0.borrow()
+    }
 }
 
 impl MongoDbConnection {
@@ -13,6 +28,7 @@ impl MongoDbConnection {
             client,
             database,
             closed: AtomicBool::new(false),
+            cancel: Arc::default(),
         }
     }
 
@@ -39,7 +55,7 @@ impl MongoDbConnection {
     }
 
     /// Parse a JSON/BSON query string into a Document
-    pub(super) fn parse_query(&self, query: &str) -> Result<Document> {
+    pub(super) fn parse_query(query: &str) -> Result<Document> {
         let trimmed = query.trim();
 
         if let Some(command) = Self::parse_shell_query(trimmed)? {
@@ -48,7 +64,7 @@ impl MongoDbConnection {
 
         // Try parsing as JSON first
         if trimmed.starts_with('{') {
-            serde_json::from_str::<Document>(trimmed)
+            serde_json::from_str::<Document>(trimmed.strip_suffix(';').unwrap_or(trimmed))
                 .map_err(|e| ZqlzError::Driver(format!("Invalid JSON document: {}", e)))
         } else {
             // Extended JSON format or other formats
@@ -167,6 +183,54 @@ impl MongoDbConnection {
             explain_command.insert("$db", database);
         }
         explain_command
+    }
+
+    pub(super) async fn explain_console_command(
+        &self,
+        input: &str,
+        analyze: bool,
+    ) -> Result<QueryResult> {
+        self.ensure_not_closed()?;
+        let start = Instant::now();
+        let command = Self::parse_query(input)?;
+        if !matches!(Self::command_name(&command), Some("find" | "aggregate")) {
+            return Err(ZqlzError::NotSupported(
+                "MongoDB Plan and Analyze require a find or aggregate command".into(),
+            ));
+        }
+        let verbosity = if analyze {
+            "executionStats"
+        } else {
+            "queryPlanner"
+        };
+        let mut command = Self::explain_command(command, verbosity);
+        let database = Self::command_target_database(&self.database, &mut command);
+        let database = self.client.database(&database);
+        let reply = self
+            .run_console_operation(|_| Self::send_command(database, command))
+            .await?;
+        Ok(QueryResult {
+            columns: vec![ColumnMeta {
+                name: "plan".into(),
+                data_type: "json".into(),
+                nullable: false,
+                ordinal: 0,
+                max_length: None,
+                precision: None,
+                scale: None,
+                auto_increment: false,
+                default_value: None,
+                comment: None,
+                enum_values: None,
+            }],
+            rows: vec![Row::new(
+                vec!["plan".into()],
+                vec![Value::Json(Bson::Document(reply).into_relaxed_extjson())],
+            )],
+            total_rows: Some(1),
+            execution_time_ms: start.elapsed().as_millis() as u64,
+            ..QueryResult::empty()
+        })
     }
 
     pub(super) fn parse_shell_explain_verbosity(argument: &str) -> Result<&'static str> {
@@ -595,13 +659,140 @@ impl MongoDbConnection {
     pub(super) async fn run_command(&self, mut command: Document) -> Result<Document> {
         let database_name = Self::command_target_database(&self.database, &mut command);
         let database = self.client.database(&database_name);
-        run_mongodb_future(async move {
-            database
-                .run_command(command)
-                .await
-                .map_err(|e| ZqlzError::Driver(format!("MongoDB command failed: {}", e)))
+        run_mongodb_future(Self::send_command(database, command)).await
+    }
+
+    async fn send_command(database: mongodb::Database, command: Document) -> Result<Document> {
+        database
+            .run_command(command)
+            .await
+            .map_err(|error| ZqlzError::Driver(format!("MongoDB command failed: {error}")))
+    }
+
+    pub fn console_query_supports_cancel(input: &str) -> bool {
+        Self::parse_query(input).is_ok_and(|command| {
+            Self::is_cursor_command(&command) && !Self::is_write_pipeline(&command)
         })
-        .await
+    }
+
+    pub(super) fn is_cursor_command(command: &Document) -> bool {
+        match Self::command_name(command) {
+            Some("find") => true,
+            Some("aggregate") => !matches!(command.get_bool("explain"), Ok(true)),
+            _ => false,
+        }
+    }
+
+    fn is_write_pipeline(command: &Document) -> bool {
+        Self::command_name(command) == Some("aggregate")
+            && command.get_array("pipeline").is_ok_and(|pipeline| {
+                pipeline
+                    .iter()
+                    .filter_map(Bson::as_document)
+                    .any(|stage| stage.contains_key("$out") || stage.contains_key("$merge"))
+            })
+    }
+
+    pub(super) fn is_streaming_cursor_command(command: &Document) -> bool {
+        match Self::command_name(command) {
+            Some("find") => {
+                matches!(command.get_bool("tailable"), Ok(true))
+                    || matches!(command.get_bool("awaitData"), Ok(true))
+            }
+            Some("aggregate") => command
+                .get_array("pipeline")
+                .ok()
+                .and_then(|pipeline| pipeline.first())
+                .and_then(Bson::as_document)
+                .is_some_and(|stage| stage.contains_key("$changeStream")),
+            _ => false,
+        }
+    }
+
+    pub(super) async fn run_cursor_command(
+        &self,
+        mut command: Document,
+        row_limit: usize,
+    ) -> Result<(Vec<Document>, bool)> {
+        let cancellable = !Self::is_write_pipeline(&command);
+        let first_batch_only = Self::is_streaming_cursor_command(&command);
+        let database_name = Self::command_target_database(&self.database, &mut command);
+        let database = self.client.database(&database_name);
+        let operation = |cancel: Option<watch::Receiver<u64>>| async move {
+            let cancelled = || {
+                cancel
+                    .as_ref()
+                    .is_some_and(|cancel| cancel.has_changed().unwrap_or(true))
+            };
+            let command_error =
+                |error| ZqlzError::Driver(format!("MongoDB cursor command failed: {error}"));
+            // The SDK keeps getMore on the originating server and session.
+            let mut cursor = database
+                .run_cursor_command(command)
+                .batch()
+                .await
+                .map_err(command_error)?;
+            let mut documents = Vec::new();
+            while !cancelled() {
+                let Some(batch) = cursor.try_next().await.map_err(command_error)? else {
+                    return Ok((documents, false));
+                };
+                if cancelled() {
+                    break;
+                }
+                for raw in batch.doc_slices().map_err(command_error)? {
+                    if documents.len() == row_limit {
+                        return Ok((documents, true));
+                    }
+                    let raw = raw.map_err(|error| ZqlzError::Driver(error.to_string()))?;
+                    let document = raw.as_document().ok_or_else(|| {
+                        ZqlzError::Driver("MongoDB cursor batch item is not a document".into())
+                    })?;
+                    documents.push(bson::from_slice(document.as_bytes()).map_err(|error| {
+                        ZqlzError::Driver(format!("Invalid MongoDB cursor document: {error}"))
+                    })?);
+                }
+                if documents.len() == row_limit {
+                    let cursor_open = batch
+                        .as_raw_document()
+                        .get_document("cursor")
+                        .and_then(|cursor| cursor.get_i64("id"))
+                        .map_err(|error| ZqlzError::Driver(error.to_string()))?
+                        != 0;
+                    return Ok((documents, cursor_open));
+                }
+                if first_batch_only {
+                    return Ok((documents, false));
+                }
+            }
+            Err(ZqlzError::Cancelled)
+        };
+        if cancellable {
+            self.run_console_operation(|cancel| operation(Some(cancel)))
+                .await
+        } else {
+            run_mongodb_future(operation(None)).await
+        }
+    }
+
+    async fn run_console_operation<F, T>(
+        &self,
+        operation: impl FnOnce(watch::Receiver<u64>) -> F,
+    ) -> Result<T>
+    where
+        F: Future<Output = Result<T>> + Send + 'static,
+        T: Send + 'static,
+    {
+        let mut cancel = self.cancel.0.subscribe();
+        // The SDK requires in-flight futures to be polled to completion. Stop waiting
+        // in the editor immediately, then drop the cursor after the in-flight batch.
+        let operation = mongodb_runtime()?.spawn(operation(cancel.clone()));
+        tokio::select! {
+            biased;
+            _ = cancel.changed() => Err(ZqlzError::Cancelled),
+            result = operation => result
+                .map_err(|error| ZqlzError::Driver(format!("MongoDB task failed: {error}")))?,
+        }
     }
 
     pub(super) fn command_target_database(
@@ -612,6 +803,10 @@ impl MongoDbConnection {
             Some(Bson::String(database)) if !database.is_empty() => database,
             _ => default_database.to_string(),
         }
+    }
+
+    pub(super) fn command_name(command: &Document) -> Option<&str> {
+        command.keys().map(String::as_str).find(|key| *key != "$db")
     }
 
     pub(super) async fn run_document_admin_command(
@@ -734,7 +929,7 @@ impl MongoDbConnection {
                             } else {
                                 "search_index".to_string()
                             },
-                            name: format!("{}.{}", collection.name, index_name),
+                            name: index_name,
                             details_json: Self::document_to_json(&document),
                             unavailable_reason: None,
                         };
@@ -747,18 +942,15 @@ impl MongoDbConnection {
                 }
                 Err(error) => {
                     if unavailable_reason.is_none() {
-                        unavailable_reason = Some(format!("{}: {}", collection_name, error));
+                        unavailable_reason = Some((collection_name, error.to_string()));
                     }
                 }
             }
         }
 
-        if let Some(reason) = unavailable_reason
-            && search_indexes.is_empty()
-            && vector_indexes.is_empty()
-        {
+        if let Some((collection, reason)) = unavailable_reason {
             let (search_unavailable, vector_unavailable) =
-                Self::search_index_unavailable_rows(database, reason);
+                Self::search_index_unavailable_rows(database, &collection, reason);
             search_indexes.push(search_unavailable);
             vector_indexes.push(vector_unavailable);
         }
@@ -768,6 +960,7 @@ impl MongoDbConnection {
 
     pub(super) fn search_index_unavailable_rows(
         database: &str,
+        collection: &str,
         reason: String,
     ) -> (DocumentAdminObjectInfo, DocumentAdminObjectInfo) {
         (
@@ -775,14 +968,14 @@ impl MongoDbConnection {
                 database: database.to_string(),
                 kind: "search_index".to_string(),
                 name: "$listSearchIndexes".to_string(),
-                details_json: serde_json::Value::Null,
+                details_json: serde_json::json!({ "collection": collection }),
                 unavailable_reason: Some(reason.clone()),
             },
             DocumentAdminObjectInfo {
                 database: database.to_string(),
                 kind: "vector_search_index".to_string(),
                 name: "$listSearchIndexes vector".to_string(),
-                details_json: serde_json::Value::Null,
+                details_json: serde_json::json!({ "collection": collection }),
                 unavailable_reason: Some(reason),
             },
         )
@@ -986,11 +1179,16 @@ impl MongoDbConnection {
     }
 
     pub(super) fn sharding_zone_name(document: &Document, index: usize) -> String {
-        match (document.get_str("ns"), document.get_str("tag")) {
+        let name = match (document.get_str("ns"), document.get_str("tag")) {
             (Ok(namespace), Ok(tag)) => format!("{namespace} zone {tag}"),
             (Ok(namespace), Err(_)) => format!("{namespace} zone {index}"),
             (Err(_), Ok(tag)) => tag.to_string(),
             (Err(_), Err(_)) => format!("zone-{index}"),
+        };
+
+        match (document.get("min"), document.get("max")) {
+            (Some(minimum), Some(maximum)) => format!("{name} [{minimum}, {maximum})"),
+            _ => name,
         }
     }
 
@@ -1094,15 +1292,25 @@ impl MongoDbConnection {
                 .map(Self::json_value_to_bson)
                 .collect::<Result<Vec<_>>>()
                 .map(Bson::Array),
-            serde_json::Value::Object(mut object) => {
+            serde_json::Value::Object(object) => {
                 if object.len() == 1
-                    && let Some(serde_json::Value::String(value)) = object.remove("$oid")
+                    && let Some(serde_json::Value::String(value)) = object.get("$oid")
                 {
                     return ObjectId::parse_str(value.trim())
                         .map(Bson::ObjectId)
                         .map_err(|error| {
                             ZqlzError::Driver(format!("Invalid MongoDB ObjectId: {}", error))
                         });
+                }
+
+                // Extended JSON names its type, so it must not be saved as a `$`-keyed object.
+                if object
+                    .keys()
+                    .any(|key| document_model::WRAPPER_KEYS.contains(&key.as_str()))
+                {
+                    return Bson::try_from(serde_json::Value::Object(object)).map_err(|error| {
+                        ZqlzError::Driver(format!("Invalid MongoDB Extended JSON: {}", error))
+                    });
                 }
 
                 let mut document = Document::new();
@@ -1223,19 +1431,23 @@ impl MongoDbConnection {
             return Ok(Bson::ObjectId(object_id));
         }
 
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
-            if let serde_json::Value::String(value) = &value
-                && let Ok(object_id) = bson::oid::ObjectId::parse_str(value)
-            {
-                return Ok(Bson::ObjectId(object_id));
-            }
-
-            return bson::to_bson(&value).map_err(|error| {
-                ZqlzError::Driver(format!("Invalid MongoDB _id BSON: {}", error))
-            });
+        match serde_json::from_str::<serde_json::Value>(json) {
+            Ok(value) => Bson::try_from(value)
+                .map_err(|error| ZqlzError::Driver(format!("Invalid MongoDB _id BSON: {}", error))),
+            Err(_) => Ok(Bson::String(json.to_string())),
         }
+    }
 
-        serde_json::from_str::<Bson>(json).or_else(|_| Ok(Bson::String(json.to_string())))
+    fn bson_id_to_value(value: &Bson) -> Value {
+        if matches!(
+            value,
+            Bson::String(_) | Bson::Null | Bson::Boolean(_) | Bson::Int32(_) | Bson::Int64(_)
+        ) || matches!(value, Bson::Double(number) if number.is_finite())
+        {
+            Self::bson_to_value(value)
+        } else {
+            Value::Json(value.clone().into_canonical_extjson())
+        }
     }
 
     pub(super) fn documents_to_query_result(
@@ -1274,11 +1486,10 @@ impl MongoDbConnection {
             .map(|document| {
                 let values = column_names
                     .iter()
-                    .map(|name| {
-                        document
-                            .get(name)
-                            .map(Self::bson_to_value)
-                            .unwrap_or(Value::Null)
+                    .map(|name| match document.get(name) {
+                        Some(value) if name == "_id" => Self::bson_id_to_value(value),
+                        Some(value) => Self::bson_to_value(value),
+                        None => Value::Null,
                     })
                     .collect();
                 Row::new(column_names.clone(), values)

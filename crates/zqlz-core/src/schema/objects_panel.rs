@@ -302,6 +302,8 @@ impl ObjectsPanelManifest {
 
             kinds.push(kind);
         }
+        // The panel opens on the first kind; rows are sorted by name, so a view can come first.
+        kinds.sort_by_key(|kind| kind.id != "table");
 
         if kinds.is_empty() {
             kinds.push(
@@ -498,6 +500,17 @@ impl ObjectsPanelRow {
             .and_then(|object_ref| object_ref.schema.as_deref())
             .or(self.schema.as_deref())
     }
+
+    pub fn object_scope(&self) -> Option<&str> {
+        if matches!(self.object_kind_id(), "document_collection" | "document_view") {
+            return self
+                .object_ref
+                .as_ref()
+                .and_then(|object_ref| object_ref.database.as_deref())
+                .or_else(|| self.object_schema());
+        }
+        self.object_schema()
+    }
 }
 
 /// Complete dataset for the objects panel, fully driver-defined
@@ -606,7 +619,7 @@ impl ObjectsPanelData {
             .filter(|row| row.object_kind_id() == kind_id)
             .filter(|row| {
                 scope
-                    .map(|scope_id| row.object_schema() == Some(scope_id))
+                    .map(|scope_id| row.object_scope() == Some(scope_id))
                     .unwrap_or(true)
             })
             .cloned()
