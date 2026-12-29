@@ -89,6 +89,17 @@ services:
       <<: *health
       test: ["CMD", "clickhouse-client", "--password", "zqlz", "--query", "SELECT 1"]
 
+  mongodb:
+    image: mongo:8.0
+    # Change streams need a replica set, so this is a set of one.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports: ["127.0.0.1:57017:27017"]
+    volumes: ["./mongodb.js:/mongodb.js:ro"]
+    healthcheck:
+      <<: *health
+      timeout: 15s
+      test: ["CMD", "mongosh", "--quiet", "/mongodb.js"]
+
   libsql:
     image: ghcr.io/tursodatabase/libsql-server:v0.24.32
     ports: ["127.0.0.1:58080:8080"]

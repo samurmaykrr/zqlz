@@ -129,12 +129,9 @@ async fn console_tailable_find_returns_first_batch_without_get_more()
 #[ignore = "requires a disposable MongoDB replica set (ZQLZ_MONGODB_REPLICA_TEST_URI)"]
 async fn console_change_stream_returns_empty_first_batch_without_get_more()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let Some(uri) = std::env::var_os("ZQLZ_MONGODB_REPLICA_TEST_URI") else {
-        return Ok(());
-    };
+    let uri = std::env::var("ZQLZ_MONGODB_REPLICA_TEST_URI")?;
     let database = format!("zqlz_console_{}", Uuid::new_v4().simple());
-    let connection =
-        MongoDbConnection::new(Client::with_uri_str(uri.to_string_lossy()).await?, database);
+    let connection = MongoDbConnection::new(Client::with_uri_str(uri).await?, database);
     connection.db().create_collection("events").await?;
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(2),
